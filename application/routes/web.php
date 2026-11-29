@@ -18,6 +18,7 @@ use App\Http\Controllers\Instructor\LearningCentreController as InstructorLearni
 use App\Http\Controllers\Instructor\StudentProfileController as InstructorStudentProfileController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SchedulingController;
+use App\Http\Controllers\Student\DashboardController as StudentDashboardController;
 use App\Http\Controllers\Student\DocumentController as StudentDocumentController;
 use App\Http\Controllers\Student\EnrollmentController as StudentEnrollmentController;
 use App\Http\Controllers\Student\FinanceController as StudentFinanceController;
@@ -345,7 +346,7 @@ Route::middleware('auth')->group(function () {
         ->name('student.')
         ->middleware('role:student')
         ->group(function () {
-            Route::get('/dashboard', fn () => Inertia::render('Student/Dashboard'))
+            Route::get('/dashboard', [StudentDashboardController::class, 'index'])
                 ->middleware('permission:student.dashboard.view')
                 ->name('dashboard');
 
