@@ -10,6 +10,7 @@ use App\Models\InstructorProfile;
 use App\Models\Invoice;
 use App\Models\IssuedDocument;
 use App\Models\Payment;
+use App\Models\QuizAttempt;
 use App\Models\Receipt;
 use App\Models\RescheduleRequest;
 use App\Models\SessionAttendance;
@@ -25,6 +26,7 @@ use App\Policies\InstructorProfilePolicy;
 use App\Policies\InvoicePolicy;
 use App\Policies\IssuedDocumentPolicy;
 use App\Policies\PaymentPolicy;
+use App\Policies\QuizAttemptPolicy;
 use App\Policies\ReceiptPolicy;
 use App\Policies\RescheduleRequestPolicy;
 use App\Policies\SessionAttendancePolicy;
@@ -59,5 +61,6 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Receipt::class, ReceiptPolicy::class);
         Gate::policy(DocumentTemplate::class, DocumentTemplatePolicy::class);
         Gate::policy(IssuedDocument::class, IssuedDocumentPolicy::class);
+        Gate::policy(QuizAttempt::class, QuizAttemptPolicy::class);
     }
 }

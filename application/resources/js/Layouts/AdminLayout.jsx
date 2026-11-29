@@ -35,7 +35,7 @@ const ADMIN_NAV = [
         items: [
             { key: 'finance', label: 'Financial Oversight', icon: IndianRupee, href: '/admin/finance' },
             { key: 'documents', label: 'Templates & Issuance', icon: FileText, href: '/admin/documents' },
-            { key: 'learning', label: 'Learning Centre', icon: BookOpen, href: '#' },
+            { key: 'learning', label: 'Learning Centre', icon: BookOpen, href: '/admin/learning' },
             { key: 'reports', label: 'Reports', icon: BarChart3, href: '#' },
         ],
     },

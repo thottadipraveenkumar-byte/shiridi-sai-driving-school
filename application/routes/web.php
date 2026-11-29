@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\CourseController as AdminCourseController;
 use App\Http\Controllers\Admin\EnrollmentController as AdminEnrollmentController;
+use App\Http\Controllers\Admin\LearningCentreController as AdminLearningCentreController;
 use App\Http\Controllers\Admin\PermissionController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Admin\VehicleController as AdminVehicleController;
@@ -12,12 +13,14 @@ use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\Instructor\EnrollmentController as InstructorEnrollmentController;
+use App\Http\Controllers\Instructor\LearningCentreController as InstructorLearningCentreController;
 use App\Http\Controllers\Instructor\StudentProfileController as InstructorStudentProfileController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SchedulingController;
 use App\Http\Controllers\Student\DocumentController as StudentDocumentController;
 use App\Http\Controllers\Student\EnrollmentController as StudentEnrollmentController;
 use App\Http\Controllers\Student\FinanceController as StudentFinanceController;
+use App\Http\Controllers\Student\LearningCentreController as StudentLearningCentreController;
 use App\Http\Controllers\Student\ProfileController as StudentProfileController;
 use App\Http\Controllers\Student\ScheduleController as StudentScheduleController;
 use App\Http\Middleware\EnsureLocalOrTesting;
@@ -210,6 +213,29 @@ Route::middleware('auth')->group(function () {
             Route::put('/documents/templates/{template}', [DocumentController::class, 'updateTemplate'])
                 ->middleware('permission:documents.templates.manage')
                 ->name('documents.templates.update');
+
+            // Learning Centre Management
+            Route::get('/learning', [AdminLearningCentreController::class, 'index'])
+                ->middleware('permission:learning.manage')
+                ->name('learning.index');
+            Route::post('/learning/categories', [AdminLearningCentreController::class, 'storeCategory'])
+                ->middleware('permission:learning.manage')
+                ->name('learning.categories.store');
+            Route::post('/learning/lessons', [AdminLearningCentreController::class, 'storeLesson'])
+                ->middleware('permission:learning.manage')
+                ->name('learning.lessons.store');
+            Route::put('/learning/lessons/{lesson}', [AdminLearningCentreController::class, 'updateLesson'])
+                ->middleware('permission:learning.manage')
+                ->name('learning.lessons.update');
+            Route::patch('/learning/lessons/{lesson}/publish', [AdminLearningCentreController::class, 'togglePublish'])
+                ->middleware('permission:learning.manage')
+                ->name('learning.lessons.publish');
+            Route::post('/learning/quizzes', [AdminLearningCentreController::class, 'storeQuizSet'])
+                ->middleware('permission:learning.manage')
+                ->name('learning.quizzes.store');
+            Route::post('/learning/quizzes/{quizSet}/questions', [AdminLearningCentreController::class, 'storeQuestion'])
+                ->middleware('permission:learning.manage')
+                ->name('learning.questions.store');
         });
 
     // Instructor Panel (Role: instructor)
@@ -303,6 +329,14 @@ Route::middleware('auth')->group(function () {
             Route::get('/documents/{document}/download', [DocumentController::class, 'download'])
                 ->middleware('permission:documents.view')
                 ->name('documents.download');
+
+            // Instructor Learning Centre (View & Recommend)
+            Route::get('/learning', [InstructorLearningCentreController::class, 'index'])
+                ->middleware('permission:learning.view')
+                ->name('learning.index');
+            Route::post('/learning/recommend', [InstructorLearningCentreController::class, 'recommend'])
+                ->middleware('permission:learning.recommend')
+                ->name('learning.recommend');
         });
 
     // Student Portal (Role: student)
@@ -353,6 +387,26 @@ Route::middleware('auth')->group(function () {
             Route::get('/documents/{document}/download', [StudentDocumentController::class, 'download'])
                 ->middleware('permission:student.documents.self_view')
                 ->name('documents.download');
+
+            // Student Learning Centre
+            Route::get('/learning', [StudentLearningCentreController::class, 'index'])
+                ->middleware('permission:student.learning.access')
+                ->name('learning.index');
+            Route::get('/learning/lessons/{lesson}', [StudentLearningCentreController::class, 'showLesson'])
+                ->middleware('permission:student.learning.access')
+                ->name('learning.lessons.show');
+            Route::post('/learning/lessons/{lesson}/complete', [StudentLearningCentreController::class, 'completeLesson'])
+                ->middleware('permission:student.learning.access')
+                ->name('learning.lessons.complete');
+            Route::post('/learning/quizzes/{quizSet}/start', [StudentLearningCentreController::class, 'startQuiz'])
+                ->middleware('permission:student.learning.access')
+                ->name('learning.quizzes.start');
+            Route::get('/learning/attempts/{attempt}', [StudentLearningCentreController::class, 'showAttempt'])
+                ->middleware('permission:student.learning.access')
+                ->name('learning.attempts.show');
+            Route::post('/learning/attempts/{attempt}/submit', [StudentLearningCentreController::class, 'submitAttempt'])
+                ->middleware('permission:student.learning.access')
+                ->name('learning.attempts.submit');
         });
 });
 

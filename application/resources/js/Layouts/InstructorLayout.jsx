@@ -1,5 +1,6 @@
 import {
     BarChart3,
+    BookOpen,
     Calendar,
     ClipboardCheck,
     FileText,
@@ -25,6 +26,7 @@ const INSTRUCTOR_NAV = [
         items: [
             { key: 'billing', label: 'Billing & Payments', icon: IndianRupee, href: '/instructor/finance' },
             { key: 'documents', label: 'Documents & Certificates', icon: FileText, href: '/instructor/documents' },
+            { key: 'learning', label: 'Learning Centre', icon: BookOpen, href: '/instructor/learning' },
             { key: 'reports', label: 'Reports & Analytics', icon: BarChart3, href: '#' },
         ],
     },

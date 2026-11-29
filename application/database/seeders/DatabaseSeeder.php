@@ -17,6 +17,7 @@ class DatabaseSeeder extends Seeder
             RolePermissionSeeder::class,
             CourseSeeder::class,
             DocumentTemplateSeeder::class,
+            LearningSeeder::class,
         ]);
 
         $admin = User::updateOrCreate(

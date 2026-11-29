@@ -94,6 +94,12 @@ class RolePermissionSeeder extends Seeder
             ['name' => 'documents.templates.manage', 'group' => 'documents', 'label' => 'Manage Document Templates'],
             ['name' => 'certificates.issue', 'group' => 'documents', 'label' => 'Issue Completion Certificates'],
             ['name' => 'student.documents.self_view', 'group' => 'student', 'label' => 'View & Download Own Documents'],
+
+            // Learning Centre (Milestone 8)
+            ['name' => 'learning.view', 'group' => 'learning', 'label' => 'View Learning Centre Content'],
+            ['name' => 'learning.manage', 'group' => 'learning', 'label' => 'Manage Learning Content & Quizzes'],
+            ['name' => 'learning.recommend', 'group' => 'learning', 'label' => 'Recommend Lessons to Students'],
+            ['name' => 'student.learning.access', 'group' => 'student', 'label' => 'Access Learning Centre & Practice Tests'],
         ];
 
         foreach ($permissions as $perm) {
@@ -131,6 +137,8 @@ class RolePermissionSeeder extends Seeder
                 'documents.view',
                 'documents.generate',
                 'certificates.issue',
+                'learning.view',
+                'learning.recommend',
             ])->pluck('id')->all()
         );
 
@@ -146,6 +154,7 @@ class RolePermissionSeeder extends Seeder
                 'student.attendance.self_view',
                 'student.finance.self_view',
                 'student.documents.self_view',
+                'student.learning.access',
             ])->pluck('id')->all()
         );
     }
