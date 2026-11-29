@@ -13,8 +13,8 @@ const INSTRUCTOR_NAV = [
     {
         title: 'Daily Workflow',
         items: [
-            { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '#' },
-            { key: 'students', label: 'Students & Intake', icon: UserPlus, href: '#' },
+            { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '/instructor/dashboard' },
+            { key: 'students', label: 'Students & Intake', icon: UserPlus, href: '/instructor/students' },
             { key: 'calendar', label: 'Training Calendar', icon: Calendar, href: '#' },
             { key: 'attendance', label: 'Attendance', icon: ClipboardCheck, href: '#' },
         ],

@@ -17,12 +17,12 @@ import AppShell from './AppShell';
 const ADMIN_NAV = [
     {
         title: 'Overview',
-        items: [{ key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '#' }],
+        items: [{ key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '/admin/dashboard' }],
     },
     {
         title: 'Operations & Catalog',
         items: [
-            { key: 'users', label: 'Users & Profiles', icon: Users, href: '#' },
+            { key: 'users', label: 'Users & Profiles', icon: Users, href: '/admin/users' },
             { key: 'courses', label: 'Courses & Requirements', icon: GraduationCap, href: '#' },
             { key: 'vehicles', label: 'Vehicles & Maintenance', icon: Car, href: '#' },
             { key: 'enrollments', label: 'Enrollments & Extensions', icon: ShieldCheck, href: '#' },
@@ -42,7 +42,8 @@ const ADMIN_NAV = [
         title: 'Public & System',
         items: [
             { key: 'website', label: 'Website CMS & SEO', icon: Globe, href: '#' },
-            { key: 'settings', label: 'Settings & Audit Logs', icon: Settings, href: '#' },
+            { key: 'permissions', label: 'Role Permissions', icon: ShieldCheck, href: '/admin/permissions' },
+            { key: 'audit', label: 'Audit Logs', icon: Settings, href: '/admin/audit-logs' },
         ],
     },
 ];

@@ -49,6 +49,14 @@ This log records confirmed product decisions, Hostinger hPanel compatibility fin
 ## 4. Open Items & Remaining Uncertainties (For Later Milestones)
 
 1. **Hostinger Plan Specifics (Before Production Deploy):** Confirm exact hPanel PHP version (8.3 recommended), SSH access availability, minimum cron interval (1 min vs 5 min), and off-host backup destination (e.g., Google Drive / S3 / local automated pull).
-2. **Student Editable Profile Fields (Before Milestone 2 / 9):** Confirm exact fields a student may self-edit (e.g., phone, address, emergency contact) vs Admin/Instructor-locked identity fields (name, DOB, registration number).
+2. **Student Editable Profile Fields (Resolved in Milestone 2):** Students may view their own profile (excluding internal staff `notes`) and self-edit **only** `phone`, `address`, `emergency_contact_name`, and `emergency_contact_phone` (plus their own password). Identity fields (`full_name`, `date_of_birth`, `email`) remain Admin/Instructor-controlled.
 3. **Attendance States & Practical Day Threshold (Before Milestone 5):** Define exact attendance status enum (e.g., `Scheduled`, `Present`, `Absent`, `Partial/Late`, `Cancelled`) and minimum duration rules if partial attendance occurs.
 4. **WhatsApp Business API Provider (Before Milestone 9 / Notification Integration):** Select approved BSP (e.g., Meta Cloud API, Interakt, AiSensy, Twilio) and template approval workflow.
+
+---
+
+## 5. Milestone 2 Architectural Decisions (Identity, RBAC & Audit)
+
+- **Three-Role RBAC (`roles`, `permissions`, `role_permissions`, `user_roles`):** Strictly `admin`, `instructor`, and `student` (no `staff` role). Permissions are explicit, seeded idempotently, and checked server-side via middleware and Laravel Policies (no blanket bypasses).
+- **Profile Separation (`student_profiles`, `instructor_profiles`):** Profiles are separated from `users` so future enrollments (`course_enrollments`) can link cleanly to `student_profiles` while keeping authentication credentials isolated.
+- **Append-Only Audit Foundation (`audit_logs`):** `AuditLog` blocks model updates and deletions at the application layer and records actor, role snapshot, action, target entity, old/new JSON diffs, reason, IP, and user agent for auth events, role/permission mutations, user status changes, profile updates, and denied access attempts.

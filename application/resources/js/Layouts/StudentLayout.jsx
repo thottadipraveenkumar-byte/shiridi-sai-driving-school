@@ -14,7 +14,7 @@ const STUDENT_NAV = [
     {
         title: 'My Training',
         items: [
-            { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '#' },
+            { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '/student/dashboard' },
             { key: 'course', label: 'My Course & Validity', icon: GraduationCap, href: '#' },
             { key: 'schedule', label: 'Training Schedule', icon: Calendar, href: '#' },
             { key: 'learning', label: 'Learning Centre', icon: BookOpen, href: '#' },
@@ -26,7 +26,7 @@ const STUDENT_NAV = [
             { key: 'finance', label: 'Fees & Payments', icon: IndianRupee, href: '#' },
             { key: 'documents', label: 'Documents & Certificates', icon: FileText, href: '#' },
             { key: 'notifications', label: 'Notifications', icon: Bell, href: '#' },
-            { key: 'profile', label: 'My Profile', icon: User, href: '#' },
+            { key: 'profile', label: 'My Profile', icon: User, href: '/student/profile' },
         ],
     },
 ];

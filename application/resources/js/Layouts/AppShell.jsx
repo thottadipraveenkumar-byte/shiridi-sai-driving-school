@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import {
     Bell,
     ChevronDown,
@@ -91,11 +91,28 @@ export default function AppShell({
         </nav>
     );
 
+    const { auth } = usePage().props;
+    const activeUser = auth?.user || user;
+    const isAuthenticated = Boolean(auth?.user);
+
     const profileItems = [
-        { label: 'Profile (Placeholder)', icon: User, onClick: () => {} },
-        { label: 'Preferences (Placeholder)', icon: Settings, onClick: () => {} },
-        { divider: true },
-        { label: 'Sign Out (Milestone 2)', icon: LogOut, danger: true, disabled: true },
+        ...(isAuthenticated
+            ? [
+                  { label: 'Account & Password', icon: User, href: '/profile' },
+                  { divider: true },
+                  {
+                      label: 'Sign Out',
+                      icon: LogOut,
+                      danger: true,
+                      onClick: () => router.post('/logout'),
+                  },
+              ]
+            : [
+                  { label: 'Profile (Preview)', icon: User, onClick: () => {} },
+                  { label: 'Preferences (Preview)', icon: Settings, onClick: () => {} },
+                  { divider: true },
+                  { label: 'Sign Out (Preview)', icon: LogOut, danger: true, disabled: true },
+              ]),
     ];
 
     return (
@@ -271,11 +288,11 @@ export default function AppShell({
                                     className="inline-flex h-9 items-center gap-2 rounded-[var(--radius-control)] border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 text-sm hover:bg-[var(--color-surface-muted)] cursor-pointer"
                                 >
                                     <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--color-brand)] text-[11px] font-semibold text-white">
-                                        {user.name?.slice(0, 2).toUpperCase() || 'DU'}
+                                        {activeUser.name?.slice(0, 2).toUpperCase() || 'DU'}
                                     </span>
                                     <span className="hidden sm:block text-left leading-tight">
                                         <span className="block text-xs font-medium text-[var(--color-ink)]">
-                                            {user.name}
+                                            {activeUser.name}
                                         </span>
                                     </span>
                                     <ChevronDown className="h-3.5 w-3.5 text-[var(--color-ink-muted)]" aria-hidden="true" />

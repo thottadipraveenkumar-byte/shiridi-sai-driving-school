@@ -1,5 +1,13 @@
 <?php
 
+use App\Http\Controllers\Admin\AuditLogController;
+use App\Http\Controllers\Admin\PermissionController;
+use App\Http\Controllers\Admin\UserController as AdminUserController;
+use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\Auth\PasswordResetController;
+use App\Http\Controllers\Instructor\StudentProfileController as InstructorStudentProfileController;
+use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\Student\ProfileController as StudentProfileController;
 use App\Http\Middleware\EnsureLocalOrTesting;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -11,6 +19,98 @@ Route::get('/', function () {
     ]);
 });
 
+// Guest Authentication Routes
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
+    Route::post('/login', [AuthController::class, 'login'])->name('login.attempt');
+
+    Route::get('/forgot-password', [PasswordResetController::class, 'showForgot'])->name('password.request');
+    Route::post('/forgot-password', [PasswordResetController::class, 'sendResetLink'])->name('password.email');
+
+    Route::get('/reset-password/{token}', [PasswordResetController::class, 'showReset'])->name('password.reset');
+    Route::post('/reset-password', [PasswordResetController::class, 'reset'])->name('password.store');
+});
+
+// Authenticated Routes
+Route::middleware('auth')->group(function () {
+    Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+
+    Route::get('/profile', [ProfileController::class, 'show'])->name('profile.show');
+    Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
+
+    // Admin Panel (Role: admin)
+    Route::prefix('admin')
+        ->name('admin.')
+        ->middleware('role:admin')
+        ->group(function () {
+            Route::get('/dashboard', fn () => Inertia::render('Admin/Dashboard'))
+                ->middleware('permission:admin.dashboard.view')
+                ->name('dashboard');
+
+            Route::get('/users', [AdminUserController::class, 'index'])
+                ->middleware('permission:users.view')
+                ->name('users.index');
+            Route::post('/users', [AdminUserController::class, 'store'])
+                ->middleware('permission:users.manage')
+                ->name('users.store');
+            Route::patch('/users/{user}/status', [AdminUserController::class, 'updateStatus'])
+                ->middleware('permission:users.manage')
+                ->name('users.status');
+            Route::patch('/users/{user}/role', [AdminUserController::class, 'updateRole'])
+                ->middleware('permission:users.manage')
+                ->name('users.role');
+
+            Route::get('/permissions', [PermissionController::class, 'index'])
+                ->middleware('permission:roles.manage')
+                ->name('permissions.index');
+            Route::put('/permissions/{role}', [PermissionController::class, 'update'])
+                ->middleware('permission:roles.manage')
+                ->name('permissions.update');
+
+            Route::get('/audit-logs', [AuditLogController::class, 'index'])
+                ->middleware('permission:audit.view')
+                ->name('audit-logs.index');
+        });
+
+    // Instructor Panel (Role: instructor)
+    Route::prefix('instructor')
+        ->name('instructor.')
+        ->middleware('role:instructor')
+        ->group(function () {
+            Route::get('/dashboard', fn () => Inertia::render('Instructor/Dashboard'))
+                ->middleware('permission:instructor.dashboard.view')
+                ->name('dashboard');
+
+            Route::get('/students', [InstructorStudentProfileController::class, 'index'])
+                ->middleware('permission:students.profile.view')
+                ->name('students.index');
+            Route::get('/students/{studentProfile}', [InstructorStudentProfileController::class, 'show'])
+                ->middleware('permission:students.profile.view')
+                ->name('students.show');
+            Route::patch('/students/{studentProfile}', [InstructorStudentProfileController::class, 'update'])
+                ->middleware('permission:students.profile.update')
+                ->name('students.update');
+        });
+
+    // Student Portal (Role: student)
+    Route::prefix('student')
+        ->name('student.')
+        ->middleware('role:student')
+        ->group(function () {
+            Route::get('/dashboard', fn () => Inertia::render('Student/Dashboard'))
+                ->middleware('permission:student.dashboard.view')
+                ->name('dashboard');
+
+            Route::get('/profile', [StudentProfileController::class, 'show'])
+                ->middleware('permission:student.profile.self_view')
+                ->name('profile.show');
+            Route::patch('/profile', [StudentProfileController::class, 'update'])
+                ->middleware('permission:student.profile.self_update')
+                ->name('profile.update');
+        });
+});
+
+// Milestone 1 Design System & Role Shell Previews (Dev / Testing Only)
 if (app()->environment(['local', 'testing'])) {
     Route::middleware(EnsureLocalOrTesting::class)->group(function () {
         Route::get('/design-system', fn () => Inertia::render('DesignSystem'));
