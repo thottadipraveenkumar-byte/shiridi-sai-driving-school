@@ -35,6 +35,7 @@ use App\Policies\TrainingSessionPolicy;
 use App\Policies\UserPolicy;
 use App\Policies\VehiclePolicy;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -46,6 +47,10 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        if (app()->environment('production') && config('security.force_https')) {
+            URL::forceScheme('https');
+        }
+
         Gate::policy(User::class, UserPolicy::class);
         Gate::policy(StudentProfile::class, StudentProfilePolicy::class);
         Gate::policy(InstructorProfile::class, InstructorProfilePolicy::class);
