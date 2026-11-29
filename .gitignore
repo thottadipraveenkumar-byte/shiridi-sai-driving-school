@@ -1,0 +1,24 @@
+# OS & IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies & Build Artifacts
+/application/vendor/
+/application/node_modules/
+/application/public/build/
+/application/public/hot
+
+# Laravel Storage & Logs
+/application/storage/*.key
+/application/storage/app/private/*
+!/application/storage/app/private/.gitignore
+/application/storage/logs/*.log
+/application/bootstrap/cache/*.php
+/application/.phpunit.result.cache

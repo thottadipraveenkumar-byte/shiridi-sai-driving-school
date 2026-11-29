@@ -1,0 +1,2 @@
+# Schema
+Store reviewed schema notes and migrations here as a documentation location. Actual framework migrations should reside in the application's conventional migration directory; avoid duplicating executable migrations.

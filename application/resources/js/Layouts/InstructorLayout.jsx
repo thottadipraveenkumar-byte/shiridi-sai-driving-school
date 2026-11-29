@@ -1,0 +1,45 @@
+import {
+    BarChart3,
+    Calendar,
+    ClipboardCheck,
+    FileText,
+    IndianRupee,
+    LayoutDashboard,
+    UserPlus,
+} from 'lucide-react';
+import AppShell from './AppShell';
+
+const INSTRUCTOR_NAV = [
+    {
+        title: 'Daily Workflow',
+        items: [
+            { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '#' },
+            { key: 'students', label: 'Students & Intake', icon: UserPlus, href: '#' },
+            { key: 'calendar', label: 'Training Calendar', icon: Calendar, href: '#' },
+            { key: 'attendance', label: 'Attendance', icon: ClipboardCheck, href: '#' },
+        ],
+    },
+    {
+        title: 'Billing & Records',
+        items: [
+            { key: 'billing', label: 'Billing & Payments', icon: IndianRupee, href: '#' },
+            { key: 'documents', label: 'Documents & Certificates', icon: FileText, href: '#' },
+            { key: 'reports', label: 'Reports & Analytics', icon: BarChart3, href: '#' },
+        ],
+    },
+];
+
+export default function InstructorLayout({ activeKey = 'dashboard', breadcrumbs = [], children }) {
+    return (
+        <AppShell
+            roleLabel="Instructor Panel"
+            roleBadgeVariant="warning"
+            navigation={INSTRUCTOR_NAV}
+            activeKey={activeKey}
+            breadcrumbs={breadcrumbs}
+            user={{ name: 'Instructor Preview', subtitle: 'Driving Instructor' }}
+        >
+            {children}
+        </AppShell>
+    );
+}

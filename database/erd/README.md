@@ -1,0 +1,2 @@
+# ERD
+Create the ERD during Milestone 0/3 after validating the requirements, state transitions, constraints and normalized relationships. Document cardinality, ownership, historical snapshots and critical transactions.

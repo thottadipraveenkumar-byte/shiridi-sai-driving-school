@@ -1,0 +1,54 @@
+# Technical & Product Decision Log
+
+This log records confirmed product decisions, Hostinger hPanel compatibility findings, locked technology stack choices, and open items requiring clarification before later milestones.
+
+---
+
+## 1. Confirmed Business & Operational Decisions
+
+| ID | Area | Confirmed Decision | Source |
+|----|------|-------------------|--------|
+| DEC-01 | Hosting | Target production hosting is the existing **Hostinger hPanel Web Hosting** account and its database service. Do not assume VPS infrastructure. | User Approval (Milestone 0) |
+| DEC-02 | Architecture | Modular monolith designed for shared hosting: no mandatory Redis, Supervisor, persistent queue workers, or root access. Use `database` queues + hPanel cron. | User Approval (Milestone 0) |
+| DEC-03 | Notifications | Launch channels: **In-app**, **Email (SMTP)**, and **WhatsApp** (via approved WhatsApp Business API provider). SMS is optional and non-blocking at launch. Use provider abstraction and track delivery status, errors, and retries. | User Approval (Milestone 0) |
+| DEC-04 | Course Validity | **30 calendar days** beginning on the student's **first verified attended training lesson**. Sundays and holidays count. Commencement date is recorded and must not silently change. Rescheduling never extends validity. | User Approval (Milestone 0) |
+| DEC-05 | Extensions | Exclusively **Admin-authorized** with append-only audit history. Expiry without verified completion becomes `Expired – Incomplete`; automatic scheduling must stop beyond validity unless an authorized extension exists. | `docs/04-business-rules.md` & User Approval |
+| DEC-06 | Discounts & Refunds | Instructors are authorized to apply discounts without a predefined cap at launch and process permitted refunds. Admin retains oversight. Mandatory audit records (actor, timestamp, reason, amount, transaction refs). Financial module must allow future Admin approval rules without redesign. | User Approval (Milestone 0) |
+| DEC-07 | Timezone | **`Asia/Kolkata`** for all displayed dates, schedules, attendance, course validity, invoices, documents, and operational records. | User Approval (Milestone 0) |
+| DEC-08 | Backups | Automated database backups + backups of uploads and important generated documents, with a **separate off-host backup destination** where feasible. Documented frequency, retention, and tested restore procedures. | User Approval (Milestone 0) |
+
+---
+
+## 2. Hostinger hPanel Compatibility Assessment
+
+> [!IMPORTANT]
+> Local machine tools were verified directly. Live Hostinger hPanel account metrics (exact PHP version selector, SSH toggle, `max_execution_time`, `memory_limit`, and disk/inode quota) could not be queried from this environment without account credentials and must be verified in hPanel before production deployment (see checklist in `docs/deployment-and-backups.md`).
+
+| Capability | Shared Hosting (Hostinger hPanel) Design Strategy | Status |
+|---|---|---|
+| **PHP & Extensions** | Laravel requires PHP 8.2+ with `bcmath`, `ctype`, `curl`, `dom`, `fileinfo`, `mbstring`, `openssl`, `pdo_mysql`, `tokenizer`, `xml`, `gd`/`intl`. Standard on Hostinger hPanel PHP 8.2/8.3. | Compatible (verify exact PHP 8.3 selection in hPanel) |
+| **Database** | Hostinger provides MySQL / MariaDB. All schema migrations must remain compatible with MySQL 8.x and MariaDB 10.6+ (avoid MySQL-8-only syntax where MariaDB equivalents differ; use standard InnoDB transactions and `SELECT ... FOR UPDATE`). | Compatible |
+| **Document Root & Private Files** | Hostinger serves from `public_html`. Store Laravel core, `.env`, uploads, and generated PDFs **outside** `public_html` (e.g., `~/app/` with `public_html` symlinked or mapped to `~/app/public`). Never expose private files publicly. | Compatible |
+| **Queues & Scheduler** | No Supervisor/Redis required. Use `QUEUE_CONNECTION=database` and configure hPanel Cron Job (`* * * * * php /path/to/artisan schedule:run`) + bounded worker (`queue:work --stop-when-empty --max-time=50`) every minute. | Compatible (cron-frequency limits on some plans to be checked in hPanel) |
+| **PDF Generation** | Headless Chromium (`Browsershot`) and `wkhtmltopdf` are unreliable/unsupported on shared hosting. Lock **DomPDF (`barryvdh/laravel-dompdf`)** (pure PHP) for A4 Portrait, A5 Landscape, and A4 Landscape formats. | Compatible (Locked) |
+| **Frontend Assets** | Build Vite/React/Tailwind assets in CI or locally (`npm run build`) and deploy compiled `public/build` artifacts so Node.js is not required on Hostinger. | Compatible |
+
+---
+
+## 3. Locked Technology Stack (Milestone 0)
+
+- **Backend:** PHP 8.3 (local verified: `8.3.36`) + Laravel Framework (11/12) — modular monolith
+- **Frontend:** React + Inertia.js + Tailwind CSS + Vite (built to static assets for deployment)
+- **Database:** MySQL (local verified: `8.4.3`) / MariaDB-compatible InnoDB migrations
+- **PDF Engine:** `barryvdh/laravel-dompdf` (pure PHP, A4/A5 CSS `@page` support)
+- **Queues & Scheduling:** Laravel `database` queue driver + `schedule:run` via hPanel Cron
+- **Testing:** PHPUnit (Laravel feature/unit/integration tests) + Vite build check
+
+---
+
+## 4. Open Items & Remaining Uncertainties (For Later Milestones)
+
+1. **Hostinger Plan Specifics (Before Production Deploy):** Confirm exact hPanel PHP version (8.3 recommended), SSH access availability, minimum cron interval (1 min vs 5 min), and off-host backup destination (e.g., Google Drive / S3 / local automated pull).
+2. **Student Editable Profile Fields (Before Milestone 2 / 9):** Confirm exact fields a student may self-edit (e.g., phone, address, emergency contact) vs Admin/Instructor-locked identity fields (name, DOB, registration number).
+3. **Attendance States & Practical Day Threshold (Before Milestone 5):** Define exact attendance status enum (e.g., `Scheduled`, `Present`, `Absent`, `Partial/Late`, `Cancelled`) and minimum duration rules if partial attendance occurs.
+4. **WhatsApp Business API Provider (Before Milestone 9 / Notification Integration):** Select approved BSP (e.g., Meta Cloud API, Interakt, AiSensy, Twilio) and template approval workflow.

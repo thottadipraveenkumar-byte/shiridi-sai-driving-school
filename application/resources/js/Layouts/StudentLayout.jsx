@@ -1,0 +1,47 @@
+import {
+    Bell,
+    BookOpen,
+    Calendar,
+    FileText,
+    GraduationCap,
+    IndianRupee,
+    LayoutDashboard,
+    User,
+} from 'lucide-react';
+import AppShell from './AppShell';
+
+const STUDENT_NAV = [
+    {
+        title: 'My Training',
+        items: [
+            { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '#' },
+            { key: 'course', label: 'My Course & Validity', icon: GraduationCap, href: '#' },
+            { key: 'schedule', label: 'Training Schedule', icon: Calendar, href: '#' },
+            { key: 'learning', label: 'Learning Centre', icon: BookOpen, href: '#' },
+        ],
+    },
+    {
+        title: 'Records & Account',
+        items: [
+            { key: 'finance', label: 'Fees & Payments', icon: IndianRupee, href: '#' },
+            { key: 'documents', label: 'Documents & Certificates', icon: FileText, href: '#' },
+            { key: 'notifications', label: 'Notifications', icon: Bell, href: '#' },
+            { key: 'profile', label: 'My Profile', icon: User, href: '#' },
+        ],
+    },
+];
+
+export default function StudentLayout({ activeKey = 'dashboard', breadcrumbs = [], children }) {
+    return (
+        <AppShell
+            roleLabel="Student Portal"
+            roleBadgeVariant="success"
+            navigation={STUDENT_NAV}
+            activeKey={activeKey}
+            breadcrumbs={breadcrumbs}
+            user={{ name: 'Student Preview', subtitle: 'Learner' }}
+        >
+            {children}
+        </AppShell>
+    );
+}
