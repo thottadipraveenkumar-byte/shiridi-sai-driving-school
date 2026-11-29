@@ -48,8 +48,8 @@ return new class extends Migration
             $table->string('notes', 255)->nullable();
             $table->timestamps();
 
-            $table->index(['instructor_profile_id', 'day_of_week']);
-            $table->index(['instructor_profile_id', 'specific_date']);
+            $table->index(['instructor_profile_id', 'day_of_week'], 'inst_avail_profile_dow_idx');
+            $table->index(['instructor_profile_id', 'specific_date'], 'inst_avail_profile_date_idx');
         });
     }
 
