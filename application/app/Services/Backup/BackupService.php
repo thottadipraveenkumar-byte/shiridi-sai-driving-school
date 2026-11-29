@@ -15,12 +15,32 @@ use RuntimeException;
 
 class BackupService
 {
-    private const ENCRYPTION_MAGIC = 'SSSBK1';
+    private const ENCRYPTION_MAGIC_V1 = 'SSSBK1';
 
-    public function run(bool $includeDb = true, bool $includeFiles = true, bool $prune = true): array
-    {
+    private const ENCRYPTION_MAGIC_V2 = 'SSSBK2';
+
+    private const STREAM_CHUNK_SIZE = 65536;
+
+    public function run(
+        bool $includeDb = true,
+        bool $includeFiles = true,
+        bool $prune = true,
+        bool $allowUnencrypted = false,
+    ): array {
         if (! $includeDb && ! $includeFiles) {
             throw new RuntimeException('At least one of database or files must be included in a backup.');
+        }
+
+        $encryptionKey = config('backup.encryption_key');
+        $encrypted = is_string($encryptionKey) && trim($encryptionKey) !== '';
+
+        if (
+            app()->environment('production')
+            && config('backup.require_encryption_in_production', true)
+            && ! $encrypted
+            && ! $allowUnencrypted
+        ) {
+            throw new RuntimeException('BACKUP_ENCRYPTION_KEY is required in production. Refusing to create an unencrypted backup.');
         }
 
         $backupDir = $this->ensureBackupDirectory();
@@ -65,8 +85,6 @@ class BackupService
                 throw new RuntimeException('Compressed backup archive was not created or is empty.');
             }
 
-            $encryptionKey = config('backup.encryption_key');
-            $encrypted = is_string($encryptionKey) && trim($encryptionKey) !== '';
             $finalPath = $gzPath;
 
             if ($encrypted) {
@@ -93,6 +111,7 @@ class BackupService
                 'tables_count' => $tablesCount,
                 'file_count' => $fileCount,
                 'encrypted' => $encrypted,
+                'encryption_format' => $encrypted ? self::ENCRYPTION_MAGIC_V2 : null,
                 'archive_filename' => basename($finalPath),
                 'size_bytes' => $sizeBytes,
                 'sha256' => $sha256,
@@ -536,7 +555,7 @@ class BackupService
         }
     }
 
-    private function stageApplicationFiles(string $filesRoot): int
+    protected function stageApplicationFiles(string $filesRoot): int
     {
         $count = 0;
         $base = base_path();
@@ -577,29 +596,195 @@ class BackupService
 
     private function encryptFile(string $sourcePath, string $destPath, string $rawKey): void
     {
-        $plaintext = file_get_contents($sourcePath);
-        if ($plaintext === false) {
-            throw new RuntimeException('Unable to read archive for encryption.');
+        if (! extension_loaded('sodium')) {
+            throw new RuntimeException('PHP sodium extension is required for streamed backup encryption.');
+        }
+
+        $in = fopen($sourcePath, 'rb');
+        if ($in === false) {
+            throw new RuntimeException('Unable to open archive for streamed encryption.');
+        }
+
+        $out = fopen($destPath, 'wb');
+        if ($out === false) {
+            fclose($in);
+            throw new RuntimeException('Unable to open encrypted backup destination.');
         }
 
         $key = $this->deriveEncryptionKey($rawKey);
-        $iv = random_bytes(12);
-        $tag = '';
-        $ciphertext = openssl_encrypt($plaintext, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
 
-        if ($ciphertext === false || strlen($tag) !== 16) {
-            throw new RuntimeException('AES-256-GCM encryption failed.');
+        try {
+            [$state, $header] = sodium_crypto_secretstream_xchacha20poly1305_init_push($key);
+            if (fwrite($out, self::ENCRYPTION_MAGIC_V2.$header) === false) {
+                throw new RuntimeException('Failed to write encrypted backup stream header.');
+            }
+
+            while (! feof($in)) {
+                $chunk = fread($in, self::STREAM_CHUNK_SIZE);
+                if ($chunk === false) {
+                    throw new RuntimeException('Failed reading backup archive during encryption.');
+                }
+
+                $isLast = feof($in);
+                if ($chunk === '' && ! $isLast) {
+                    continue;
+                }
+
+                $tag = $isLast
+                    ? SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_FINAL
+                    : SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_MESSAGE;
+
+                $cipherChunk = sodium_crypto_secretstream_xchacha20poly1305_push($state, $chunk, '', $tag);
+                $frame = pack('N', strlen($cipherChunk)).$cipherChunk;
+
+                if (fwrite($out, $frame) === false) {
+                    throw new RuntimeException('Failed writing encrypted backup chunk.');
+                }
+            }
+        } catch (\Throwable $e) {
+            fclose($in);
+            fclose($out);
+            @unlink($destPath);
+            sodium_memzero($key);
+            throw $e;
         }
 
-        file_put_contents($destPath, self::ENCRYPTION_MAGIC.$iv.$tag.$ciphertext);
+        fclose($in);
+        fclose($out);
+        sodium_memzero($key);
     }
 
     private function decryptFile(string $sourcePath, string $destPath, string $rawKey): void
     {
-        $blob = file_get_contents($sourcePath);
-        $magicLen = strlen(self::ENCRYPTION_MAGIC);
+        $in = fopen($sourcePath, 'rb');
+        if ($in === false) {
+            throw new RuntimeException('Unable to open encrypted backup archive.');
+        }
 
-        if ($blob === false || strlen($blob) <= $magicLen + 28 || substr($blob, 0, $magicLen) !== self::ENCRYPTION_MAGIC) {
+        $magic = fread($in, 6);
+        fclose($in);
+
+        if ($magic === self::ENCRYPTION_MAGIC_V2) {
+            $this->decryptStreamedV2File($sourcePath, $destPath, $rawKey);
+
+            return;
+        }
+
+        if ($magic === self::ENCRYPTION_MAGIC_V1) {
+            $this->decryptLegacyV1File($sourcePath, $destPath, $rawKey);
+
+            return;
+        }
+
+        throw new RuntimeException('Invalid encrypted backup header.');
+    }
+
+    private function decryptStreamedV2File(string $sourcePath, string $destPath, string $rawKey): void
+    {
+        if (! extension_loaded('sodium')) {
+            throw new RuntimeException('PHP sodium extension is required to decrypt SSSBK2 backups.');
+        }
+
+        $in = fopen($sourcePath, 'rb');
+        if ($in === false) {
+            throw new RuntimeException('Unable to open encrypted backup archive.');
+        }
+
+        $out = fopen($destPath, 'wb');
+        if ($out === false) {
+            fclose($in);
+            throw new RuntimeException('Unable to open temporary decryption output.');
+        }
+
+        $key = $this->deriveEncryptionKey($rawKey);
+
+        try {
+            $magic = fread($in, strlen(self::ENCRYPTION_MAGIC_V2));
+            $header = fread($in, SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_HEADERBYTES);
+
+            if (
+                $magic !== self::ENCRYPTION_MAGIC_V2
+                || ! is_string($header)
+                || strlen($header) !== SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_HEADERBYTES
+            ) {
+                throw new RuntimeException('Invalid or truncated SSSBK2 backup header.');
+            }
+
+            $state = sodium_crypto_secretstream_xchacha20poly1305_init_pull($header, $key);
+            $sawFinalTag = false;
+
+            while (! feof($in)) {
+                $lenBytes = fread($in, 4);
+                if ($lenBytes === '' || $lenBytes === false) {
+                    break;
+                }
+                if (strlen($lenBytes) !== 4) {
+                    throw new RuntimeException('Backup decryption failed: truncated chunk length.');
+                }
+
+                $unpacked = unpack('Nlen', $lenBytes);
+                $chunkLen = (int) ($unpacked['len'] ?? 0);
+                if ($chunkLen <= 0 || $chunkLen > (self::STREAM_CHUNK_SIZE + 1024)) {
+                    throw new RuntimeException('Backup decryption failed: invalid chunk size.');
+                }
+
+                $cipherChunk = $this->readExactBytes($in, $chunkLen);
+                if ($cipherChunk === null) {
+                    throw new RuntimeException('Backup decryption failed: truncated encrypted chunk.');
+                }
+
+                $pulled = sodium_crypto_secretstream_xchacha20poly1305_pull($state, $cipherChunk);
+                if ($pulled === false) {
+                    throw new RuntimeException('Backup decryption or authentication tag verification failed.');
+                }
+
+                [$plainChunk, $tag] = $pulled;
+                if (fwrite($out, $plainChunk) === false) {
+                    throw new RuntimeException('Failed writing decrypted backup chunk.');
+                }
+
+                if ($tag === SODIUM_CRYPTO_SECRETSTREAM_XCHACHA20POLY1305_TAG_FINAL) {
+                    $sawFinalTag = true;
+                    break;
+                }
+            }
+
+            if (! $sawFinalTag || ! feof($in) && fread($in, 1) !== '') {
+                throw new RuntimeException('Backup decryption failed: stream truncated or trailing data detected.');
+            }
+        } catch (\Throwable $e) {
+            fclose($in);
+            fclose($out);
+            @unlink($destPath);
+            sodium_memzero($key);
+            throw $e;
+        }
+
+        fclose($in);
+        fclose($out);
+        sodium_memzero($key);
+    }
+
+    private function readExactBytes($handle, int $length): ?string
+    {
+        $buffer = '';
+        while (strlen($buffer) < $length && ! feof($handle)) {
+            $chunk = fread($handle, $length - strlen($buffer));
+            if ($chunk === false || $chunk === '') {
+                break;
+            }
+            $buffer .= $chunk;
+        }
+
+        return strlen($buffer) === $length ? $buffer : null;
+    }
+
+    private function decryptLegacyV1File(string $sourcePath, string $destPath, string $rawKey): void
+    {
+        $blob = file_get_contents($sourcePath);
+        $magicLen = strlen(self::ENCRYPTION_MAGIC_V1);
+
+        if ($blob === false || strlen($blob) <= $magicLen + 28 || substr($blob, 0, $magicLen) !== self::ENCRYPTION_MAGIC_V1) {
             throw new RuntimeException('Invalid encrypted backup header.');
         }
 

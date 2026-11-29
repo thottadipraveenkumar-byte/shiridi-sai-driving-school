@@ -27,6 +27,11 @@ return [
 
     'encryption_key' => env('BACKUP_ENCRYPTION_KEY'),
 
+    'require_encryption_in_production' => filter_var(
+        env('BACKUP_REQUIRE_ENCRYPTION_IN_PRODUCTION', true),
+        FILTER_VALIDATE_BOOLEAN
+    ),
+
     /*
     |--------------------------------------------------------------------------
     | Database Dump Tooling
