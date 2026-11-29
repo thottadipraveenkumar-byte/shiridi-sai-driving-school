@@ -32,3 +32,11 @@ Schedule::command('queue:prune-failed --hours=336')
     ->onFailure(function (): void {
         Log::error('Scheduled failed-job pruning failed.');
     });
+
+Schedule::command('app:backup-run')
+    ->dailyAt('03:00')
+    ->timezone('Asia/Kolkata')
+    ->withoutOverlapping(30)
+    ->onFailure(function (): void {
+        Log::error('Scheduled application backup failed.');
+    });
