@@ -66,6 +66,13 @@ class RolePermissionSeeder extends Seeder
             ['name' => 'reschedules.review', 'group' => 'scheduling', 'label' => 'Review Student Reschedule Requests'],
             ['name' => 'student.schedule.self_view', 'group' => 'student', 'label' => 'View Own Published Schedule'],
             ['name' => 'student.reschedule.request', 'group' => 'student', 'label' => 'Submit Reschedule Requests'],
+
+            // Attendance & Completion (Milestone 5)
+            ['name' => 'attendance.view', 'group' => 'attendance', 'label' => 'View Attendance & Progress'],
+            ['name' => 'attendance.record', 'group' => 'attendance', 'label' => 'Record Session Attendance'],
+            ['name' => 'attendance.correct', 'group' => 'attendance', 'label' => 'Correct Attendance Records'],
+            ['name' => 'completion.validate', 'group' => 'attendance', 'label' => 'Validate Course Completion'],
+            ['name' => 'student.attendance.self_view', 'group' => 'student', 'label' => 'View Own Attendance & Progress'],
         ];
 
         foreach ($permissions as $perm) {
@@ -92,6 +99,10 @@ class RolePermissionSeeder extends Seeder
                 'scheduling.manage',
                 'scheduling.publish',
                 'reschedules.review',
+                'attendance.view',
+                'attendance.record',
+                'attendance.correct',
+                'completion.validate',
             ])->pluck('id')->all()
         );
 
@@ -104,6 +115,7 @@ class RolePermissionSeeder extends Seeder
                 'student.enrollments.self_view',
                 'student.schedule.self_view',
                 'student.reschedule.request',
+                'student.attendance.self_view',
             ])->pluck('id')->all()
         );
     }

@@ -26,7 +26,8 @@ const ADMIN_NAV = [
             { key: 'courses', label: 'Courses & Requirements', icon: GraduationCap, href: '/admin/courses' },
             { key: 'vehicles', label: 'Vehicles & Maintenance', icon: Car, href: '/admin/vehicles' },
             { key: 'enrollments', label: 'Enrollments & Extensions', icon: ShieldCheck, href: '/admin/enrollments' },
-            { key: 'scheduling', label: 'Scheduling & Attendance', icon: Calendar, href: '/admin/scheduling' },
+            { key: 'scheduling', label: 'Scheduling', icon: Calendar, href: '/admin/scheduling' },
+            { key: 'attendance', label: 'Attendance & Completion', icon: ShieldCheck, href: '/admin/attendance' },
         ],
     },
     {

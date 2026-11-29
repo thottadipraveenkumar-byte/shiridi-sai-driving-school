@@ -8,6 +8,7 @@ use App\Models\Course;
 use App\Models\CourseEnrollment;
 use App\Models\StudentProfile;
 use App\Services\AuditLogger;
+use App\Services\CompletionValidator;
 use App\Services\EnrollmentCreator;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -21,6 +22,7 @@ class EnrollmentController extends Controller
     public function __construct(
         private readonly EnrollmentCreator $creator,
         private readonly AuditLogger $audit,
+        private readonly CompletionValidator $completionValidator,
     ) {}
 
     public function index(): Response
@@ -92,8 +94,10 @@ class EnrollmentController extends Controller
     {
         Gate::authorize('view', $enrollment);
         $enrollment->load(['studentProfile.user:id,email', 'components', 'enrolledBy:id,name']);
+        $progress = $this->completionValidator->calculateProgress($enrollment);
 
         return Inertia::render('Admin/Enrollments/Show', [
+            'progress' => $progress,
             'enrollment' => [
                 'id' => $enrollment->id,
                 'registration_number' => $enrollment->registration_number,

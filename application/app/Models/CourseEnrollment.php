@@ -25,6 +25,10 @@ class CourseEnrollment extends Model
         'commencement_date',
         'expiry_date',
         'expired_at',
+        'validity_review_required',
+        'completed_at',
+        'completion_validated_by',
+        'completion_evidence',
         'enrolled_by',
         'notes',
     ];
@@ -40,6 +44,9 @@ class CourseEnrollment extends Model
             'commencement_date' => 'date',
             'expiry_date' => 'date',
             'expired_at' => 'datetime',
+            'validity_review_required' => 'boolean',
+            'completed_at' => 'datetime',
+            'completion_evidence' => 'array',
         ];
     }
 
@@ -61,5 +68,10 @@ class CourseEnrollment extends Model
     public function components(): HasMany
     {
         return $this->hasMany(EnrollmentComponent::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    public function attendances(): HasMany
+    {
+        return $this->hasMany(SessionAttendance::class);
     }
 }

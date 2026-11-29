@@ -80,3 +80,13 @@ This log records confirmed product decisions, Hostinger hPanel compatibility fin
 - **Rescheduling Traceability:** Approving a `reschedule_requests` record marks the original session `rescheduled`, creates a new `published` replacement session linked via `replaces_session_id` / `replaced_by_session_id`, and never silently overwrites the original appointment or extends `course_enrollments.expiry_date`.
 - **Validity & Requirement Guardrails:** Scheduling is blocked for `expired_incomplete`, `completed`, and `cancelled` enrollments, past `expiry_date`, for `is_applicable = false` components, or beyond `required_sessions` for a component.
 - **Timezone:** All session date/time inputs and overlap checks are normalized in `Asia/Kolkata`.
+
+---
+
+## 8. Milestone 5 Architectural Decisions (Attendance, Corrections, Progress & Completion)
+
+- **Attendance States:** `attended` (counts 1 session + `actual_duration_minutes`), `partial` (counts `actual_duration_minutes` only, 0 full sessions), `absent` (0 sessions, 0 minutes), and `cancelled` (0 sessions, 0 minutes). Only `published` training sessions can receive attendance, and `UNIQUE (training_session_id)` prevents duplicate attendance records.
+- **First-Attended Validity Commencement:** Recording the first verified `attended` or `partial` (`actual_duration_minutes > 0`) attendance for a `pending_commencement` enrollment atomically sets `commencement_date = session_date` and `expiry_date = commencement_date + (validity_days_snapshot - 1)` inside `DB::transaction()` with `lockForUpdate()`.
+- **Append-Only Corrections & Validity Review:** `attendance_corrections` is immutable (`updating`/`deleting` blocked via `LogicException`) and records previous/new status, previous/new duration, reason, actor, and timestamp. If a correction invalidates the session that triggered `commencement_date`, `commencement_date` is **never** silently rewritten; instead, `validity_review_required` is flagged on the enrollment and `validity.commencement_review_required` is audited for Admin review.
+- **Completion Validation:** `CompletionValidator` verifies that `commencement_date` is set, the enrollment is not `expired_incomplete`/`cancelled`, and every `enrollment_component` with `is_applicable = true` meets both `required_sessions` and `required_minutes` from verified attendance. A `completion_evidence` JSON snapshot is stored on `course_enrollments` upon validation.
+- **Concurrency Note:** `SELECT ... FOR UPDATE` on `course_enrollments` and `training_sessions` serializes concurrent attendance/completion writes on Hostinger MySQL/MariaDB InnoDB; SQLite tests execute within SQLite's database-level write lock and do not prove MySQL row-lock contention behavior.

@@ -1,9 +1,9 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import InstructorLayout from '../../../Layouts/InstructorLayout';
 import PageHeader from '../../../Layouts/PageHeader';
 import { Badge, Button, Card, CardBody, CardHeader, Table } from '../../../Components/UI';
 
-export default function InstructorEnrollmentShow({ enrollment }) {
+export default function InstructorEnrollmentShow({ enrollment, progress }) {
     const componentColumns = [
         { key: 'name', label: 'Component' },
         { key: 'component_type', label: 'Type' },
@@ -16,8 +16,28 @@ export default function InstructorEnrollmentShow({ enrollment }) {
                 </Badge>
             ),
         },
-        { key: 'required_sessions', label: 'Req. Sessions', align: 'right' },
-        { key: 'required_minutes', label: 'Req. Minutes', align: 'right' },
+        {
+            key: 'sessions',
+            label: 'Sessions',
+            align: 'right',
+            render: (c) => (c.is_applicable ? `${c.completed_sessions} / ${c.required_sessions}` : '—'),
+        },
+        {
+            key: 'minutes',
+            label: 'Actual Duration',
+            align: 'right',
+            render: (c) => (c.is_applicable ? `${c.completed_minutes} / ${c.required_minutes}m` : '—'),
+        },
+        {
+            key: 'met',
+            label: 'Requirement',
+            render: (c) =>
+                !c.is_applicable ? (
+                    <Badge variant="neutral">Excluded</Badge>
+                ) : (
+                    <Badge variant={c.met ? 'success' : 'warning'}>{c.met ? 'Met' : 'In Progress'}</Badge>
+                ),
+        },
     ];
 
     return (
@@ -34,9 +54,16 @@ export default function InstructorEnrollmentShow({ enrollment }) {
                 title={enrollment.registration_number}
                 subtitle={`${enrollment.student_name} — ${enrollment.course_name_snapshot}`}
                 actions={
-                    <Link href="/instructor/enrollments">
-                        <Button variant="outline" size="sm">Back</Button>
-                    </Link>
+                    <div className="flex gap-2">
+                        <Link href="/instructor/enrollments">
+                            <Button variant="outline" size="sm">Back</Button>
+                        </Link>
+                        {progress?.all_requirements_met && enrollment.status === 'active' && (
+                            <Button size="sm" onClick={() => router.post(`/instructor/enrollments/${enrollment.id}/complete`)}>
+                                Validate Completion
+                            </Button>
+                        )}
+                    </div>
                 }
             />
 
@@ -64,8 +91,8 @@ export default function InstructorEnrollmentShow({ enrollment }) {
                 </div>
 
                 <Card>
-                    <CardHeader title="Snapshotted Requirements" />
-                    <Table columns={componentColumns} rows={enrollment.components} caption="Enrollment requirements" />
+                    <CardHeader title="Verified Component Progress" />
+                    <Table columns={componentColumns} rows={progress?.components || enrollment.components} caption="Enrollment requirements" />
                 </Card>
             </div>
         </InstructorLayout>

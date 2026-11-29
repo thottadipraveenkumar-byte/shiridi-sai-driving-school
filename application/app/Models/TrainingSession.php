@@ -6,6 +6,7 @@ use App\Enums\TrainingSessionStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class TrainingSession extends Model
 {
@@ -78,5 +79,10 @@ class TrainingSession extends Model
     public function rescheduleRequests(): HasMany
     {
         return $this->hasMany(RescheduleRequest::class);
+    }
+
+    public function attendance(): HasOne
+    {
+        return $this->hasOne(SessionAttendance::class);
     }
 }

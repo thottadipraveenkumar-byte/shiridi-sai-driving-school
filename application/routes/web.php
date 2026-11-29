@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\EnrollmentController as AdminEnrollmentController
 use App\Http\Controllers\Admin\PermissionController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Admin\VehicleController as AdminVehicleController;
+use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Instructor\EnrollmentController as InstructorEnrollmentController;
@@ -140,6 +141,20 @@ Route::middleware('auth')->group(function () {
             Route::patch('/reschedules/{rescheduleRequest}/reject', [SchedulingController::class, 'rejectReschedule'])
                 ->middleware('permission:reschedules.review')
                 ->name('reschedules.reject');
+
+            // Attendance & Completion
+            Route::get('/attendance', [AttendanceController::class, 'index'])
+                ->middleware('permission:attendance.view')
+                ->name('attendance.index');
+            Route::post('/attendance/{session}', [AttendanceController::class, 'record'])
+                ->middleware('permission:attendance.record')
+                ->name('attendance.record');
+            Route::patch('/attendance/{attendance}/correct', [AttendanceController::class, 'correct'])
+                ->middleware('permission:attendance.correct')
+                ->name('attendance.correct');
+            Route::post('/enrollments/{enrollment}/complete', [AttendanceController::class, 'validateCompletion'])
+                ->middleware('permission:completion.validate')
+                ->name('enrollments.complete');
         });
 
     // Instructor Panel (Role: instructor)
@@ -189,6 +204,20 @@ Route::middleware('auth')->group(function () {
             Route::patch('/reschedules/{rescheduleRequest}/reject', [SchedulingController::class, 'rejectReschedule'])
                 ->middleware('permission:reschedules.review')
                 ->name('reschedules.reject');
+
+            // Attendance & Completion
+            Route::get('/attendance', [AttendanceController::class, 'index'])
+                ->middleware('permission:attendance.view')
+                ->name('attendance.index');
+            Route::post('/attendance/{session}', [AttendanceController::class, 'record'])
+                ->middleware('permission:attendance.record')
+                ->name('attendance.record');
+            Route::patch('/attendance/{attendance}/correct', [AttendanceController::class, 'correct'])
+                ->middleware('permission:attendance.correct')
+                ->name('attendance.correct');
+            Route::post('/enrollments/{enrollment}/complete', [AttendanceController::class, 'validateCompletion'])
+                ->middleware('permission:completion.validate')
+                ->name('enrollments.complete');
         });
 
     // Student Portal (Role: student)

@@ -3,7 +3,7 @@ import StudentLayout from '../../../Layouts/StudentLayout';
 import PageHeader from '../../../Layouts/PageHeader';
 import { Badge, Button, Card, CardBody, CardHeader, Table } from '../../../Components/UI';
 
-export default function StudentCourseShow({ enrollment }) {
+export default function StudentCourseShow({ enrollment, progress }) {
     const columns = [
         { key: 'name', label: 'Training Component' },
         {
@@ -15,8 +15,18 @@ export default function StudentCourseShow({ enrollment }) {
                 </Badge>
             ),
         },
-        { key: 'required_sessions', label: 'Req. Sessions', align: 'right' },
-        { key: 'required_minutes', label: 'Req. Minutes', align: 'right' },
+        {
+            key: 'sessions',
+            label: 'Sessions',
+            align: 'right',
+            render: (c) => (c.is_applicable ? `${c.completed_sessions} / ${c.required_sessions}` : '—'),
+        },
+        {
+            key: 'minutes',
+            label: 'Actual Duration',
+            align: 'right',
+            render: (c) => (c.is_applicable ? `${c.completed_minutes} / ${c.required_minutes}m` : '—'),
+        },
     ];
 
     return (
@@ -58,8 +68,8 @@ export default function StudentCourseShow({ enrollment }) {
                 </Card>
 
                 <Card>
-                    <CardHeader title="Course Requirements" />
-                    <Table columns={columns} rows={enrollment.components} caption="Course requirements" />
+                    <CardHeader title="Verified Training Progress" />
+                    <Table columns={columns} rows={progress?.components || enrollment.components} caption="Course requirements" />
                 </Card>
             </div>
         </StudentLayout>

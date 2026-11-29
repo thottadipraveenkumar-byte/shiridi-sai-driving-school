@@ -7,6 +7,7 @@ use App\Models\Course;
 use App\Models\CourseEnrollment;
 use App\Models\InstructorProfile;
 use App\Models\RescheduleRequest;
+use App\Models\SessionAttendance;
 use App\Models\StudentProfile;
 use App\Models\TrainingSession;
 use App\Models\User;
@@ -16,6 +17,7 @@ use App\Policies\CourseEnrollmentPolicy;
 use App\Policies\CoursePolicy;
 use App\Policies\InstructorProfilePolicy;
 use App\Policies\RescheduleRequestPolicy;
+use App\Policies\SessionAttendancePolicy;
 use App\Policies\StudentProfilePolicy;
 use App\Policies\TrainingSessionPolicy;
 use App\Policies\UserPolicy;
@@ -41,5 +43,6 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Vehicle::class, VehiclePolicy::class);
         Gate::policy(TrainingSession::class, TrainingSessionPolicy::class);
         Gate::policy(RescheduleRequest::class, RescheduleRequestPolicy::class);
+        Gate::policy(SessionAttendance::class, SessionAttendancePolicy::class);
     }
 }

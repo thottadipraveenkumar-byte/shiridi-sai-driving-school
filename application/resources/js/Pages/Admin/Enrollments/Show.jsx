@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Head, Link, useForm, usePage } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import AdminLayout from '../../../Layouts/AdminLayout';
 import PageHeader from '../../../Layouts/PageHeader';
 import { Alert, Badge, Button, Card, CardBody, CardHeader, Dialog, Input, Table } from '../../../Components/UI';
 
-export default function AdminEnrollmentShow({ enrollment }) {
+export default function AdminEnrollmentShow({ enrollment, progress }) {
     const { flash } = usePage().props;
     const [cancelOpen, setCancelOpen] = useState(false);
     const cancelForm = useForm({ reason: '' });
@@ -21,8 +21,28 @@ export default function AdminEnrollmentShow({ enrollment }) {
                 </Badge>
             ),
         },
-        { key: 'required_sessions', label: 'Req. Sessions', align: 'right' },
-        { key: 'required_minutes', label: 'Req. Minutes', align: 'right' },
+        {
+            key: 'sessions',
+            label: 'Sessions',
+            align: 'right',
+            render: (c) => (c.is_applicable ? `${c.completed_sessions} / ${c.required_sessions}` : '—'),
+        },
+        {
+            key: 'minutes',
+            label: 'Actual Duration',
+            align: 'right',
+            render: (c) => (c.is_applicable ? `${c.completed_minutes} / ${c.required_minutes}m` : '—'),
+        },
+        {
+            key: 'met',
+            label: 'Requirement',
+            render: (c) =>
+                !c.is_applicable ? (
+                    <Badge variant="neutral">Excluded</Badge>
+                ) : (
+                    <Badge variant={c.met ? 'success' : 'warning'}>{c.met ? 'Met' : 'In Progress'}</Badge>
+                ),
+        },
     ];
 
     return (
@@ -43,7 +63,12 @@ export default function AdminEnrollmentShow({ enrollment }) {
                         <Link href="/admin/enrollments">
                             <Button variant="outline" size="sm">Back</Button>
                         </Link>
-                        {enrollment.status !== 'cancelled' && (
+                        {progress?.all_requirements_met && enrollment.status === 'active' && (
+                            <Button size="sm" onClick={() => router.post(`/admin/enrollments/${enrollment.id}/complete`)}>
+                                Validate Completion
+                            </Button>
+                        )}
+                        {enrollment.status !== 'cancelled' && enrollment.status !== 'completed' && (
                             <Button variant="danger" size="sm" onClick={() => setCancelOpen(true)}>
                                 Cancel Enrollment
                             </Button>
@@ -78,8 +103,8 @@ export default function AdminEnrollmentShow({ enrollment }) {
                 </div>
 
                 <Card>
-                    <CardHeader title="Snapshotted Requirements" description="Catalog edits do not alter this snapshot." />
-                    <Table columns={componentColumns} rows={enrollment.components} caption="Enrollment requirements" />
+                    <CardHeader title="Verified Component Progress" description="Based strictly on verified attended training and actual durations." />
+                    <Table columns={componentColumns} rows={progress?.components || enrollment.components} caption="Enrollment requirements" />
                 </Card>
             </div>
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Student;
 use App\Http\Controllers\Controller;
 use App\Models\CourseEnrollment;
 use App\Models\StudentProfile;
+use App\Services\CompletionValidator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
@@ -12,6 +13,8 @@ use Inertia\Response;
 
 class EnrollmentController extends Controller
 {
+    public function __construct(private readonly CompletionValidator $completionValidator) {}
+
     public function index(Request $request): Response
     {
         $profile = StudentProfile::where('user_id', $request->user()->id)->firstOrFail();
@@ -54,8 +57,10 @@ class EnrollmentController extends Controller
     {
         $enrollment->load('studentProfile', 'components');
         Gate::authorize('view', $enrollment);
+        $progress = $this->completionValidator->calculateProgress($enrollment);
 
         return Inertia::render('Student/Courses/Show', [
+            'progress' => $progress,
             'enrollment' => [
                 'id' => $enrollment->id,
                 'registration_number' => $enrollment->registration_number,

@@ -36,4 +36,10 @@ class CourseEnrollmentPolicy
         return $actor->hasRole(Role::Admin)
             && $actor->hasPermission('enrollments.manage');
     }
+
+    public function validateCompletion(User $actor, CourseEnrollment $enrollment): bool
+    {
+        return $actor->hasAnyRole([Role::Admin, Role::Instructor])
+            && $actor->hasPermission('completion.validate');
+    }
 }
