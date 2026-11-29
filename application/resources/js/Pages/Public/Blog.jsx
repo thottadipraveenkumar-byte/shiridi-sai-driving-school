@@ -6,24 +6,24 @@ import PublicLayout from '../../Layouts/PublicLayout';
 const DEFAULT_GUIDES = [
     {
         id: 'guide-1',
-        category: 'Road Rules',
-        title: 'Understanding Mandatory vs Cautionary Traffic Signs',
-        summary: 'Learn how circular mandatory signs, triangular cautionary signs, and rectangular informatory signs guide safe road decisions.',
-        guidance: 'Slow down ahead of cautionary signs and strictly obey speed/turn restrictions on circular signs.',
+        category: 'RTO & License Guidance',
+        title: 'How to Ace the RTO "H" & "8" Track Driving Test on Your First Try',
+        summary: 'Practice slow-speed clutch control, mirror checks, and steering alignment on track turns before your RTO test.',
+        guidance: 'Maintain steady crawl speed and check blind spots smoothly before reversing into the H-track.',
     },
     {
         id: 'guide-2',
-        category: 'Defensive Driving',
-        title: 'Safe Following Distance & Mirror Checks',
-        summary: 'Maintaining a safe reaction gap and checking mirrors before lane changes reduces sudden braking in city traffic.',
-        guidance: 'Check centre and side mirrors, signal early, and keep at least a 2–3 second gap in dry conditions.',
+        category: 'Driving Tips',
+        title: 'Mastering the Clutch Biting Point: Zero Stalling on Incline Flyovers',
+        summary: 'Learn the handbrake-and-biting-point technique for smooth uphill starts in Visakhapatnam flyover traffic.',
+        guidance: 'Hold the handbrake, release the clutch gently to the biting point vibration, then add light throttle.',
     },
     {
         id: 'guide-3',
-        category: 'Beginner Preparation',
-        title: 'Manual vs Automatic Training: How to Choose',
-        summary: 'Manual courses build clutch and gear control for any car, while automatic courses let you focus on steering and traffic judgment.',
-        guidance: 'Discuss your daily driving goals with our instructors before selecting your course.',
+        category: 'Road Safety',
+        title: 'Coastal Monsoons & Fog: Driving Safely in Visakhapatnam Weather',
+        summary: 'Wet roads along coastal stretches require increased braking distance, low-beam headlights, and smooth steering.',
+        guidance: 'Double your following distance in rain and avoid sudden braking through standing water.',
     },
 ];
 
@@ -35,7 +35,7 @@ export default function Blog({ school = {}, canonicalUrl, articles = [] }) {
         <PublicLayout activeKey="blog" school={school}>
             <SeoHead
                 title="Road Safety & Driving Guides"
-                description={`Read practical road-safety articles, traffic sign tips, and learner driving guides from ${schoolName}.`}
+                description={`Read road-safety articles, RTO track tips, and Visakhapatnam driving guides from ${schoolName}.`}
                 canonicalUrl={canonicalUrl}
                 siteName={schoolName}
             />
@@ -44,7 +44,7 @@ export default function Blog({ school = {}, canonicalUrl, articles = [] }) {
                 <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
                     <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Road Safety &amp; Driving Guides</h1>
                     <p className="mt-3 max-w-2xl text-sm text-slate-300 sm:text-base">
-                        Educational articles covering traffic signs, defensive driving habits, and learner preparation.
+                        Practical road-safety education, traffic sign rules, and learner driving guides.
                     </p>
                 </div>
             </section>

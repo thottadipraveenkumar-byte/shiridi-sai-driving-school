@@ -20,7 +20,7 @@ export default function CourseShow({ school = {}, canonicalUrl, siteUrl, course 
         <PublicLayout activeKey="courses" school={school}>
             <SeoHead
                 title={course.name}
-                description={course.description || `${course.name} training syllabus, sessions, and fees at ${schoolName}.`}
+                description={course.description || `${course.name} (${course.validity_days} days) at ${schoolName}, Kommadi, Visakhapatnam.`}
                 canonicalUrl={canonicalUrl}
                 siteName={schoolName}
                 schema={breadcrumbSchema}
@@ -53,8 +53,8 @@ export default function CourseShow({ school = {}, canonicalUrl, siteUrl, course 
                     <div className="lg:col-span-2">
                         <h2 className="text-xl font-bold text-slate-900">Course Components &amp; Duration</h2>
                         <p className="mt-1 text-sm text-slate-600">
-                            All required components must be completed within the {course.validity_days}-day validity window
-                            measured from your first verified attended lesson.
+                            Structured {course.validity_days}-day training program covering theory, simulator,
+                            daily practical sessions, and car maintenance awareness.
                         </p>
 
                         <div className="mt-6 space-y-3">
@@ -68,12 +68,14 @@ export default function CourseShow({ school = {}, canonicalUrl, siteUrl, course 
                                         <div>
                                             <h3 className="text-sm font-semibold text-slate-900">{comp.name}</h3>
                                             <p className="text-xs capitalize text-slate-500">
-                                                {comp.component_type} · {comp.is_required ? 'Required' : 'Optional'}
+                                                {comp.component_type} · {comp.is_required ? 'Included' : 'Optional'}
                                             </p>
                                         </div>
                                     </div>
                                     <div className="text-right text-xs tabular-nums text-slate-700">
-                                        <div className="font-semibold">{comp.required_sessions} sessions</div>
+                                        <div className="font-semibold">
+                                            {comp.required_sessions} {comp.required_sessions === 1 ? 'session' : 'sessions'}
+                                        </div>
                                         <div className="text-slate-500">{comp.required_minutes} mins</div>
                                     </div>
                                 </div>
@@ -86,17 +88,14 @@ export default function CourseShow({ school = {}, canonicalUrl, siteUrl, course 
                             <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500">
                                 Course Summary
                             </h2>
-                            <div className="mt-3 text-3xl font-bold tabular-nums text-slate-900">
-                                ₹{Number(course.base_fee).toLocaleString('en-IN')}
-                            </div>
-                            <dl className="mt-5 space-y-3 border-t border-slate-100 pt-4 text-sm">
+                            <dl className="mt-4 space-y-3 text-sm">
                                 <div className="flex justify-between">
                                     <dt className="text-slate-500">Course Code</dt>
                                     <dd className="font-medium text-slate-900">{course.code}</dd>
                                 </div>
                                 <div className="flex justify-between">
-                                    <dt className="text-slate-500">Validity</dt>
-                                    <dd className="font-medium text-slate-900">{course.validity_days} Calendar Days</dd>
+                                    <dt className="text-slate-500">Duration</dt>
+                                    <dd className="font-medium text-slate-900">{course.validity_days} Days</dd>
                                 </div>
                                 <div className="flex justify-between">
                                     <dt className="text-slate-500">Total Sessions</dt>
@@ -107,10 +106,12 @@ export default function CourseShow({ school = {}, canonicalUrl, siteUrl, course 
                                     <dd className="font-medium text-slate-900">{course.total_minutes} Minutes</dd>
                                 </div>
                                 <div className="flex justify-between">
-                                    <dt className="text-slate-500">Simulator Option</dt>
-                                    <dd className="font-medium text-slate-900">
-                                        {course.simulator_supported ? 'Supported' : 'Not Applicable'}
-                                    </dd>
+                                    <dt className="text-slate-500">Vehicle Options</dt>
+                                    <dd className="font-medium text-slate-900">5-Seater / 7-Seater</dd>
+                                </div>
+                                <div className="flex justify-between">
+                                    <dt className="text-slate-500">Course Fee</dt>
+                                    <dd className="font-medium text-amber-700">Shared on Enquiry</dd>
                                 </div>
                             </dl>
                             <Link

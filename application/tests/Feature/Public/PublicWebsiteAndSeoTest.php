@@ -75,10 +75,13 @@ class PublicWebsiteAndSeoTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Public/Home')
                 ->has('featuredCourses', 1)
-                ->has('featuredVehicles', 1)
+                ->where('school.phone', '+91 7288999947')
+                ->where('school.registration_number', '2089/D2/2022')
+                ->where('school.licence_number', '7/A2/2015')
             )
             ->assertDontSee('TS09-SECRET-9999')
-            ->assertDontSee('Internal maintenance note not for public');
+            ->assertDontSee('Internal maintenance note not for public')
+            ->assertDontSee('5500');
 
         $this->get('/about')->assertStatus(200)->assertInertia(fn (Assert $p) => $p->component('Public/About'));
         $this->get('/courses')->assertStatus(200)->assertInertia(fn (Assert $p) => $p->component('Public/Courses'));

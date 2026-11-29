@@ -130,7 +130,7 @@ export default function EnquiryForm({
                         <option value="">General Enquiry / Need Guidance</option>
                         {courses.map((course) => (
                             <option key={course.id} value={course.id}>
-                                {course.name} (₹{Number(course.base_fee).toLocaleString('en-IN')})
+                                {course.name} ({course.validity_days} Days · {course.transmission_type})
                             </option>
                         ))}
                     </select>

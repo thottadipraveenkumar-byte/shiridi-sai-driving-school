@@ -34,7 +34,7 @@ export default function PublicLayout({ activeKey = 'home', school = {}, children
                                 {schoolName}
                             </span>
                             <span className="hidden text-[11px] font-medium text-slate-500 sm:block">
-                                {school.city || 'Hyderabad, Telangana'}
+                                {school.city || 'Kommadi Junction, Visakhapatnam'}
                             </span>
                         </span>
                     </Link>
@@ -145,9 +145,16 @@ export default function PublicLayout({ activeKey = 'home', school = {}, children
                             <p className="mt-3 text-sm leading-relaxed text-slate-400">
                                 {school.tagline || 'Structured practical, simulator, and road-safety training with transparent attendance, progress, and fee records.'}
                             </p>
-                            <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-                                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-                                <span>Transparent Digital Training Records</span>
+                            <div className="mt-4 space-y-1 text-xs text-slate-400">
+                                <div className="inline-flex items-center gap-1.5 font-medium text-emerald-400">
+                                    <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                                    <span>Reg: {school.registration_number || '2089/D2/2022'} · Lic: {school.licence_number || '7/A2/2015'}</span>
+                                </div>
+                                {school.service_areas && (
+                                    <p className="text-[11px] text-slate-400">
+                                        Serving: {school.service_areas}
+                                    </p>
+                                )}
                             </div>
                         </div>
 
@@ -177,26 +184,61 @@ export default function PublicLayout({ activeKey = 'home', school = {}, children
                             <ul className="mt-3 space-y-2.5 text-sm text-slate-400">
                                 <li className="flex items-start gap-2">
                                     <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
-                                    <span>{school.address || 'Hyderabad, Telangana'}</span>
+                                    <span>
+                                        {school.address || 'Kommadi Junction, Visakhapatnam – 530048'}
+                                        {school.maps_url && (
+                                            <>
+                                                {' '}
+                                                <a
+                                                    href={school.maps_url}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="font-medium text-amber-400 hover:underline"
+                                                >
+                                                    View Map Directions →
+                                                </a>
+                                            </>
+                                        )}
+                                    </span>
                                 </li>
                                 <li className="flex items-start gap-2">
                                     <Clock className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
-                                    <span>{school.hours || 'Monday – Saturday, 07:00 AM – 07:00 PM IST'}</span>
+                                    <span>
+                                        {school.hours || '6:00 AM – 6:00 PM (Mon–Sat)'}
+                                        {school.weekly_holiday ? ` · ${school.weekly_holiday}` : ''}
+                                    </span>
                                 </li>
                                 {school.phone && (
                                     <li className="flex items-center gap-2">
                                         <Phone className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
-                                        <a href={`tel:${school.phone}`} className="hover:text-white">
-                                            {school.phone}
-                                        </a>
+                                        <span className="flex flex-wrap gap-x-2">
+                                            <a href={`tel:${school.phone.replace(/\s+/g, '')}`} className="hover:text-white">
+                                                {school.phone}
+                                            </a>
+                                            {school.secondary_phone && (
+                                                <>
+                                                    <span>/</span>
+                                                    <a href={`tel:${school.secondary_phone.replace(/\s+/g, '')}`} className="hover:text-white">
+                                                        {school.secondary_phone}
+                                                    </a>
+                                                </>
+                                            )}
+                                        </span>
                                     </li>
                                 )}
                                 {school.email && (
-                                    <li className="flex items-center gap-2">
-                                        <Mail className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
-                                        <a href={`mailto:${school.email}`} className="hover:text-white">
-                                            {school.email}
-                                        </a>
+                                    <li className="flex items-start gap-2">
+                                        <Mail className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+                                        <span className="flex flex-col">
+                                            <a href={`mailto:${school.email}`} className="hover:text-white">
+                                                {school.email}
+                                            </a>
+                                            {school.secondary_email && (
+                                                <a href={`mailto:${school.secondary_email}`} className="text-xs hover:text-white">
+                                                    {school.secondary_email}
+                                                </a>
+                                            )}
+                                        </span>
                                     </li>
                                 )}
                             </ul>

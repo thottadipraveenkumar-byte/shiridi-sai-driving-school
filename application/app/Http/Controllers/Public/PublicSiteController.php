@@ -18,7 +18,7 @@ class PublicSiteController extends Controller
     public function home(Request $request): Response
     {
         $courses = Schema::hasTable('courses')
-            ? $this->activeCoursesQuery()->limit(3)->get()->map(fn (Course $c) => $this->formatCourse($c))->values()->all()
+            ? $this->activeCoursesQuery()->limit(4)->get()->map(fn (Course $c) => $this->formatCourse($c))->values()->all()
             : [];
         $vehicles = Schema::hasTable('vehicles')
             ? $this->activeVehiclesQuery()->limit(4)->get()->map(fn (Vehicle $v) => $this->formatVehicle($v))->values()->all()
@@ -112,13 +112,13 @@ class PublicSiteController extends Controller
     {
         $courses = Course::where('is_active', true)
             ->orderBy('name')
-            ->get(['id', 'code', 'name', 'transmission_type', 'base_fee'])
+            ->get(['id', 'code', 'name', 'transmission_type', 'validity_days'])
             ->map(fn (Course $c) => [
                 'id' => $c->id,
                 'code' => $c->code,
                 'name' => $c->name,
                 'transmission_type' => $c->transmission_type,
-                'base_fee' => number_format((float) $c->base_fee, 2, '.', ''),
+                'validity_days' => (int) $c->validity_days,
             ])
             ->values()
             ->all();
@@ -173,7 +173,6 @@ class PublicSiteController extends Controller
             'name' => $course->name,
             'category' => $course->category,
             'transmission_type' => $course->transmission_type,
-            'base_fee' => number_format((float) $course->base_fee, 2, '.', ''),
             'validity_days' => (int) $course->validity_days,
             'simulator_supported' => (bool) $course->simulator_supported,
             'description' => $course->description,
