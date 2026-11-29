@@ -12,6 +12,7 @@ use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\FinanceController;
+use App\Http\Controllers\Instructor\DashboardController as InstructorDashboardController;
 use App\Http\Controllers\Instructor\EnrollmentController as InstructorEnrollmentController;
 use App\Http\Controllers\Instructor\LearningCentreController as InstructorLearningCentreController;
 use App\Http\Controllers\Instructor\StudentProfileController as InstructorStudentProfileController;
@@ -243,7 +244,7 @@ Route::middleware('auth')->group(function () {
         ->name('instructor.')
         ->middleware('role:instructor')
         ->group(function () {
-            Route::get('/dashboard', fn () => Inertia::render('Instructor/Dashboard'))
+            Route::get('/dashboard', [InstructorDashboardController::class, 'index'])
                 ->middleware('permission:instructor.dashboard.view')
                 ->name('dashboard');
 

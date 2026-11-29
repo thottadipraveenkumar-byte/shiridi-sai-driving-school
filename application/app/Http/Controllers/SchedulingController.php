@@ -11,6 +11,7 @@ use App\Models\InstructorProfile;
 use App\Models\RescheduleRequest;
 use App\Models\TrainingSession;
 use App\Models\Vehicle;
+use App\Services\InstructorScopeService;
 use App\Services\SchedulingService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,13 +21,17 @@ use Inertia\Response;
 
 class SchedulingController extends Controller
 {
-    public function __construct(private readonly SchedulingService $scheduling) {}
+    public function __construct(
+        private readonly SchedulingService $scheduling,
+        private readonly InstructorScopeService $scope,
+    ) {}
 
     public function index(Request $request): Response
     {
         Gate::authorize('viewAny', TrainingSession::class);
 
         $isAdmin = $request->user()->hasRole(Role::Admin);
+        $instructorProfileId = $isAdmin ? null : ($this->scope->instructorProfileFor($request->user())?->id ?? -1);
 
         $sessions = TrainingSession::with([
             'enrollment.studentProfile:id,full_name',
@@ -34,6 +39,7 @@ class SchedulingController extends Controller
             'instructorProfile.user:id,name',
             'vehicle:id,registration_number,name_model',
         ])
+            ->when(! $isAdmin, fn ($q) => $q->where('instructor_profile_id', $instructorProfileId))
             ->orderByDesc('session_date')
             ->orderBy('start_time')
             ->limit(100)
@@ -59,6 +65,7 @@ class SchedulingController extends Controller
             'trainingSession.enrollment:id,registration_number',
             'studentProfile:id,full_name',
         ])
+            ->when(! $isAdmin, fn ($q) => $q->whereHas('trainingSession', fn ($sq) => $sq->where('instructor_profile_id', $instructorProfileId)))
             ->latest('id')
             ->limit(50)
             ->get()
@@ -159,6 +166,7 @@ class SchedulingController extends Controller
     public function publish(Request $request, TrainingSession $session): RedirectResponse
     {
         Gate::authorize('publish', TrainingSession::class);
+        abort_unless($this->scope->canAccessSession($request->user(), $session), 403);
         $this->scheduling->publishSession($session, $request->user(), $request);
 
         return back()->with('success', 'Training session published to student.');
@@ -167,6 +175,7 @@ class SchedulingController extends Controller
     public function cancel(Request $request, TrainingSession $session): RedirectResponse
     {
         Gate::authorize('manage', TrainingSession::class);
+        abort_unless($this->scope->canAccessSession($request->user(), $session), 403);
 
         $validated = $request->validate([
             'reason' => ['required', 'string', 'min:3', 'max:500'],
@@ -180,6 +189,10 @@ class SchedulingController extends Controller
     public function approveReschedule(Request $request, RescheduleRequest $rescheduleRequest): RedirectResponse
     {
         Gate::authorize('review', $rescheduleRequest);
+        $rescheduleRequest->loadMissing('trainingSession');
+        if ($rescheduleRequest->trainingSession) {
+            abort_unless($this->scope->canAccessSession($request->user(), $rescheduleRequest->trainingSession), 403);
+        }
 
         $validated = $request->validate([
             'review_notes' => ['nullable', 'string', 'max:500'],
@@ -198,6 +211,10 @@ class SchedulingController extends Controller
     public function rejectReschedule(Request $request, RescheduleRequest $rescheduleRequest): RedirectResponse
     {
         Gate::authorize('review', $rescheduleRequest);
+        $rescheduleRequest->loadMissing('trainingSession');
+        if ($rescheduleRequest->trainingSession) {
+            abort_unless($this->scope->canAccessSession($request->user(), $rescheduleRequest->trainingSession), 403);
+        }
 
         $validated = $request->validate([
             'review_notes' => ['required', 'string', 'min:3', 'max:500'],

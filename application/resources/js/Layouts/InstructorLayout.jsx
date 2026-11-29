@@ -1,5 +1,4 @@
 import {
-    BarChart3,
     BookOpen,
     Calendar,
     ClipboardCheck,
@@ -15,7 +14,7 @@ const INSTRUCTOR_NAV = [
         title: 'Daily Workflow',
         items: [
             { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '/instructor/dashboard' },
-            { key: 'students', label: 'Students & Intake', icon: UserPlus, href: '/instructor/students' },
+            { key: 'students', label: 'Assigned Students', icon: UserPlus, href: '/instructor/students' },
             { key: 'enrollments', label: 'Course Enrollments', icon: ClipboardCheck, href: '/instructor/enrollments' },
             { key: 'calendar', label: 'Training Calendar', icon: Calendar, href: '/instructor/scheduling' },
             { key: 'attendance', label: 'Attendance', icon: ClipboardCheck, href: '/instructor/attendance' },
@@ -27,7 +26,6 @@ const INSTRUCTOR_NAV = [
             { key: 'billing', label: 'Billing & Payments', icon: IndianRupee, href: '/instructor/finance' },
             { key: 'documents', label: 'Documents & Certificates', icon: FileText, href: '/instructor/documents' },
             { key: 'learning', label: 'Learning Centre', icon: BookOpen, href: '/instructor/learning' },
-            { key: 'reports', label: 'Reports & Analytics', icon: BarChart3, href: '#' },
         ],
     },
 ];

@@ -16,6 +16,11 @@ class LessonRecommendation extends Model
         return ['created_at' => 'datetime'];
     }
 
+    public function studentProfile(): BelongsTo
+    {
+        return $this->belongsTo(StudentProfile::class);
+    }
+
     public function lesson(): BelongsTo
     {
         return $this->belongsTo(LearningLesson::class, 'learning_lesson_id');

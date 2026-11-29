@@ -11,6 +11,7 @@ use App\Models\SessionAttendance;
 use App\Models\TrainingSession;
 use App\Services\AttendanceService;
 use App\Services\CompletionValidator;
+use App\Services\InstructorScopeService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -23,12 +24,14 @@ class AttendanceController extends Controller
     public function __construct(
         private readonly AttendanceService $attendanceService,
         private readonly CompletionValidator $completionValidator,
+        private readonly InstructorScopeService $scope,
     ) {}
 
     public function index(Request $request): Response
     {
         Gate::authorize('viewAny', SessionAttendance::class);
         $isAdmin = $request->user()->hasRole(Role::Admin);
+        $instructorProfileId = $isAdmin ? null : ($this->scope->instructorProfileFor($request->user())?->id ?? -1);
 
         $sessions = TrainingSession::with([
             'enrollment.studentProfile:id,full_name',
@@ -36,6 +39,7 @@ class AttendanceController extends Controller
             'instructorProfile.user:id,name',
             'attendance.corrections.corrector:id,name',
         ])
+            ->when(! $isAdmin, fn ($q) => $q->where('instructor_profile_id', $instructorProfileId))
             ->where('status', TrainingSessionStatus::Published->value)
             ->orderByDesc('session_date')
             ->orderBy('start_time')
@@ -64,6 +68,7 @@ class AttendanceController extends Controller
             'attendance.trainingSession.enrollment:id,registration_number',
             'corrector:id,name',
         ])
+            ->when(! $isAdmin, fn ($q) => $q->whereHas('attendance.trainingSession', fn ($sq) => $sq->where('instructor_profile_id', $instructorProfileId)))
             ->latest('id')
             ->limit(50)
             ->get()
@@ -89,6 +94,7 @@ class AttendanceController extends Controller
     public function record(Request $request, TrainingSession $session): RedirectResponse
     {
         Gate::authorize('record', SessionAttendance::class);
+        abort_unless($this->scope->canAccessSession($request->user(), $session), 403);
 
         $validated = $request->validate([
             'status' => ['required', Rule::in(['attended', 'partial', 'absent', 'cancelled'])],
@@ -111,6 +117,10 @@ class AttendanceController extends Controller
     public function correct(Request $request, SessionAttendance $attendance): RedirectResponse
     {
         Gate::authorize('correct', $attendance);
+        $attendance->loadMissing('trainingSession');
+        if ($attendance->trainingSession) {
+            abort_unless($this->scope->canAccessSession($request->user(), $attendance->trainingSession), 403);
+        }
 
         $validated = $request->validate([
             'status' => ['required', Rule::in(['attended', 'partial', 'absent', 'cancelled'])],

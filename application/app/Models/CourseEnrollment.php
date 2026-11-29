@@ -70,6 +70,11 @@ class CourseEnrollment extends Model
         return $this->hasMany(EnrollmentComponent::class)->orderBy('sort_order')->orderBy('id');
     }
 
+    public function sessions(): HasMany
+    {
+        return $this->hasMany(TrainingSession::class);
+    }
+
     public function attendances(): HasMany
     {
         return $this->hasMany(SessionAttendance::class);
