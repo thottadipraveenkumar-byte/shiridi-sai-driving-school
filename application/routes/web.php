@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\CourseController as AdminCourseController;
+use App\Http\Controllers\Admin\EnquiryController as AdminEnquiryController;
 use App\Http\Controllers\Admin\EnrollmentController as AdminEnrollmentController;
 use App\Http\Controllers\Admin\LearningCentreController as AdminLearningCentreController;
 use App\Http\Controllers\Admin\NotificationDeliveryController as AdminNotificationDeliveryController;
@@ -21,6 +22,9 @@ use App\Http\Controllers\Instructor\EnrollmentController as InstructorEnrollment
 use App\Http\Controllers\Instructor\LearningCentreController as InstructorLearningCentreController;
 use App\Http\Controllers\Instructor\StudentProfileController as InstructorStudentProfileController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\Public\PublicEnquiryController;
+use App\Http\Controllers\Public\PublicSiteController;
+use App\Http\Controllers\Public\SeoController;
 use App\Http\Controllers\SchedulingController;
 use App\Http\Controllers\Student\DashboardController as StudentDashboardController;
 use App\Http\Controllers\Student\DocumentController as StudentDocumentController;
@@ -33,12 +37,23 @@ use App\Http\Middleware\EnsureLocalOrTesting;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
-Route::get('/', function () {
-    return Inertia::render('Home', [
-        'appName' => config('app.name'),
-        'timezone' => config('app.timezone'),
-    ]);
-});
+// Public Driving School Website & SEO
+Route::get('/', [PublicSiteController::class, 'home'])->name('public.home');
+Route::get('/about', [PublicSiteController::class, 'about'])->name('public.about');
+Route::get('/courses', [PublicSiteController::class, 'courses'])->name('public.courses');
+Route::get('/courses/{code}', [PublicSiteController::class, 'courseShow'])->name('public.courses.show');
+Route::get('/vehicles', [PublicSiteController::class, 'vehicles'])->name('public.vehicles');
+Route::get('/gallery', [PublicSiteController::class, 'gallery'])->name('public.gallery');
+Route::get('/blog', [PublicSiteController::class, 'blog'])->name('public.blog');
+Route::get('/faqs', [PublicSiteController::class, 'faqs'])->name('public.faqs');
+Route::get('/contact', [PublicSiteController::class, 'contact'])->name('public.contact');
+Route::get('/privacy-policy', [PublicSiteController::class, 'privacy'])->name('public.privacy');
+Route::post('/enquiries', [PublicEnquiryController::class, 'store'])
+    ->middleware('throttle:6,10')
+    ->name('public.enquiries.store');
+
+Route::get('/sitemap.xml', [SeoController::class, 'sitemap'])->name('seo.sitemap');
+Route::get('/robots.txt', [SeoController::class, 'robots'])->name('seo.robots');
 
 // Meta WhatsApp Business Cloud API Webhook (Signature-verified, CSRF-exempt)
 Route::get('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'verify'])->name('webhooks.whatsapp.verify');
@@ -150,6 +165,14 @@ Route::middleware('auth')->group(function () {
             Route::patch('/enrollments/{enrollment}/cancel', [AdminEnrollmentController::class, 'cancel'])
                 ->middleware('permission:enrollments.manage')
                 ->name('enrollments.cancel');
+
+            // Website Enquiries
+            Route::get('/enquiries', [AdminEnquiryController::class, 'index'])
+                ->middleware('permission:enrollments.view')
+                ->name('enquiries.index');
+            Route::patch('/enquiries/{enquiry}', [AdminEnquiryController::class, 'updateStatus'])
+                ->middleware('permission:enrollments.manage')
+                ->name('enquiries.update');
 
             // Vehicles & Maintenance
             Route::get('/vehicles', [AdminVehicleController::class, 'index'])
