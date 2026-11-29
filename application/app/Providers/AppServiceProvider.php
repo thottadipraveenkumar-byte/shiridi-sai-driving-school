@@ -6,6 +6,9 @@ use App\Models\AuditLog;
 use App\Models\Course;
 use App\Models\CourseEnrollment;
 use App\Models\InstructorProfile;
+use App\Models\Invoice;
+use App\Models\Payment;
+use App\Models\Receipt;
 use App\Models\RescheduleRequest;
 use App\Models\SessionAttendance;
 use App\Models\StudentProfile;
@@ -16,6 +19,9 @@ use App\Policies\AuditLogPolicy;
 use App\Policies\CourseEnrollmentPolicy;
 use App\Policies\CoursePolicy;
 use App\Policies\InstructorProfilePolicy;
+use App\Policies\InvoicePolicy;
+use App\Policies\PaymentPolicy;
+use App\Policies\ReceiptPolicy;
 use App\Policies\RescheduleRequestPolicy;
 use App\Policies\SessionAttendancePolicy;
 use App\Policies\StudentProfilePolicy;
@@ -44,5 +50,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(TrainingSession::class, TrainingSessionPolicy::class);
         Gate::policy(RescheduleRequest::class, RescheduleRequestPolicy::class);
         Gate::policy(SessionAttendance::class, SessionAttendancePolicy::class);
+        Gate::policy(Invoice::class, InvoicePolicy::class);
+        Gate::policy(Payment::class, PaymentPolicy::class);
+        Gate::policy(Receipt::class, ReceiptPolicy::class);
     }
 }

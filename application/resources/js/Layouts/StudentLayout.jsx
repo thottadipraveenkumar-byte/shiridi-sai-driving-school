@@ -23,7 +23,7 @@ const STUDENT_NAV = [
     {
         title: 'Records & Account',
         items: [
-            { key: 'finance', label: 'Fees & Payments', icon: IndianRupee, href: '#' },
+            { key: 'finance', label: 'Fees & Payments', icon: IndianRupee, href: '/student/finance' },
             { key: 'documents', label: 'Documents & Certificates', icon: FileText, href: '#' },
             { key: 'notifications', label: 'Notifications', icon: Bell, href: '#' },
             { key: 'profile', label: 'My Profile', icon: User, href: '/student/profile' },

@@ -90,3 +90,16 @@ This log records confirmed product decisions, Hostinger hPanel compatibility fin
 - **Append-Only Corrections & Validity Review:** `attendance_corrections` is immutable (`updating`/`deleting` blocked via `LogicException`) and records previous/new status, previous/new duration, reason, actor, and timestamp. If a correction invalidates the session that triggered `commencement_date`, `commencement_date` is **never** silently rewritten; instead, `validity_review_required` is flagged on the enrollment and `validity.commencement_review_required` is audited for Admin review.
 - **Completion Validation:** `CompletionValidator` verifies that `commencement_date` is set, the enrollment is not `expired_incomplete`/`cancelled`, and every `enrollment_component` with `is_applicable = true` meets both `required_sessions` and `required_minutes` from verified attendance. A `completion_evidence` JSON snapshot is stored on `course_enrollments` upon validation.
 - **Concurrency Note:** `SELECT ... FOR UPDATE` on `course_enrollments` and `training_sessions` serializes concurrent attendance/completion writes on Hostinger MySQL/MariaDB InnoDB; SQLite tests execute within SQLite's database-level write lock and do not prove MySQL row-lock contention behavior.
+
+---
+
+## 9. Milestone 6 Architectural Decisions (Finance, Ledger & Receipts)
+
+- **Ledger-Derived Balances (INR):** Balances are never manually edited; they are derived server-side by `FinanceLedgerService` from `invoices` + `invoice_items`, `invoice_discounts`, `payment_allocations`, `refunds`, and `financial_adjustments`:
+  - `net_payable = max(0, original_amount - discount_total + debit_adjustments - credit_adjustments)`
+  - `net_collected = allocated_total - refunded_total`
+  - `outstanding_balance = max(0, net_payable - net_collected)`
+- **Sequential Numbering:** Reuses `sequence_counters` (`lockForUpdate()` inside `DB::transaction()`) for `INV-{YYYY}-{NNNNN}`, `PAY-{YYYY}-{NNNNN}`, `RCP-{YYYY}-{NNNNN}`, `RFD-{YYYY}-{NNNNN}`, and `ADJ-{YYYY}-{NNNNN}` with unique DB indexes.
+- **Duplicate Submission Protection:** `payments` and `refunds` support unique `submission_token` keys plus transactional row locks (`lockForUpdate()`) on `invoices` and `payments` to prevent over-allocation, over-refunding, and double submissions.
+- **Permission-Controlled Instructor Finance:** Instructors do **not** receive full finance dashboard access, discounts, refunds, or adjustments by default. Only `finance.invoices.view`, `finance.payments.view`, `finance.payments.record`, and `finance.receipts.view` are seeded for `Instructor`; `finance.discounts.apply` and `finance.refunds.process` remain explicitly toggleable by Admin via `Role Permissions`.
+- **Receipts (A5 Landscape):** Generated on demand from an immutable `receipts.snapshot_data` JSON record using `barryvdh/laravel-dompdf` (`setPaper('a5', 'landscape')`) behind policy-enforced download/preview routes.

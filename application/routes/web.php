@@ -9,11 +9,13 @@ use App\Http\Controllers\Admin\VehicleController as AdminVehicleController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordResetController;
+use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\Instructor\EnrollmentController as InstructorEnrollmentController;
 use App\Http\Controllers\Instructor\StudentProfileController as InstructorStudentProfileController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SchedulingController;
 use App\Http\Controllers\Student\EnrollmentController as StudentEnrollmentController;
+use App\Http\Controllers\Student\FinanceController as StudentFinanceController;
 use App\Http\Controllers\Student\ProfileController as StudentProfileController;
 use App\Http\Controllers\Student\ScheduleController as StudentScheduleController;
 use App\Http\Middleware\EnsureLocalOrTesting;
@@ -155,6 +157,41 @@ Route::middleware('auth')->group(function () {
             Route::post('/enrollments/{enrollment}/complete', [AttendanceController::class, 'validateCompletion'])
                 ->middleware('permission:completion.validate')
                 ->name('enrollments.complete');
+
+            // Finance
+            Route::get('/finance', [FinanceController::class, 'index'])
+                ->middleware('permission:finance.invoices.view')
+                ->name('finance.index');
+            Route::post('/finance/invoices', [FinanceController::class, 'storeInvoice'])
+                ->middleware('permission:finance.invoices.manage')
+                ->name('finance.invoices.store');
+            Route::get('/finance/invoices/{invoice}', [FinanceController::class, 'showInvoice'])
+                ->middleware('permission:finance.invoices.view')
+                ->name('finance.invoices.show');
+            Route::patch('/finance/invoices/{invoice}/issue', [FinanceController::class, 'issueInvoice'])
+                ->middleware('permission:finance.invoices.manage')
+                ->name('finance.invoices.issue');
+            Route::patch('/finance/invoices/{invoice}/cancel', [FinanceController::class, 'cancelInvoice'])
+                ->middleware('permission:finance.invoices.manage')
+                ->name('finance.invoices.cancel');
+            Route::post('/finance/invoices/{invoice}/discounts', [FinanceController::class, 'applyDiscount'])
+                ->middleware('permission:finance.discounts.apply')
+                ->name('finance.discounts.apply');
+            Route::post('/finance/payments', [FinanceController::class, 'recordPayment'])
+                ->middleware('permission:finance.payments.record')
+                ->name('finance.payments.store');
+            Route::post('/finance/payments/{payment}/allocate', [FinanceController::class, 'allocatePayment'])
+                ->middleware('permission:finance.allocations.manage')
+                ->name('finance.payments.allocate');
+            Route::post('/finance/invoices/{invoice}/refunds', [FinanceController::class, 'processRefund'])
+                ->middleware('permission:finance.refunds.process')
+                ->name('finance.refunds.store');
+            Route::post('/finance/invoices/{invoice}/adjustments', [FinanceController::class, 'createAdjustment'])
+                ->middleware('permission:finance.adjustments.manage')
+                ->name('finance.adjustments.store');
+            Route::get('/finance/receipts/{receipt}', [FinanceController::class, 'downloadReceipt'])
+                ->middleware('permission:finance.receipts.view')
+                ->name('finance.receipts.show');
         });
 
     // Instructor Panel (Role: instructor)
@@ -218,6 +255,26 @@ Route::middleware('auth')->group(function () {
             Route::post('/enrollments/{enrollment}/complete', [AttendanceController::class, 'validateCompletion'])
                 ->middleware('permission:completion.validate')
                 ->name('enrollments.complete');
+
+            // Permission-controlled Instructor Finance
+            Route::get('/finance', [FinanceController::class, 'index'])
+                ->middleware('permission:finance.invoices.view')
+                ->name('finance.index');
+            Route::get('/finance/invoices/{invoice}', [FinanceController::class, 'showInvoice'])
+                ->middleware('permission:finance.invoices.view')
+                ->name('finance.invoices.show');
+            Route::post('/finance/payments', [FinanceController::class, 'recordPayment'])
+                ->middleware('permission:finance.payments.record')
+                ->name('finance.payments.store');
+            Route::post('/finance/invoices/{invoice}/discounts', [FinanceController::class, 'applyDiscount'])
+                ->middleware('permission:finance.discounts.apply')
+                ->name('finance.discounts.apply');
+            Route::post('/finance/invoices/{invoice}/refunds', [FinanceController::class, 'processRefund'])
+                ->middleware('permission:finance.refunds.process')
+                ->name('finance.refunds.store');
+            Route::get('/finance/receipts/{receipt}', [FinanceController::class, 'downloadReceipt'])
+                ->middleware('permission:finance.receipts.view')
+                ->name('finance.receipts.show');
         });
 
     // Student Portal (Role: student)
@@ -249,6 +306,17 @@ Route::middleware('auth')->group(function () {
             Route::post('/schedule/{session}/reschedule', [StudentScheduleController::class, 'requestReschedule'])
                 ->middleware('permission:student.reschedule.request')
                 ->name('schedule.reschedule');
+
+            // Student Financial Portal (Read-Only)
+            Route::get('/finance', [StudentFinanceController::class, 'index'])
+                ->middleware('permission:student.finance.self_view')
+                ->name('finance.index');
+            Route::get('/finance/invoices/{invoice}', [StudentFinanceController::class, 'showInvoice'])
+                ->middleware('permission:student.finance.self_view')
+                ->name('finance.invoices.show');
+            Route::get('/finance/receipts/{receipt}', [StudentFinanceController::class, 'downloadReceipt'])
+                ->middleware('permission:student.finance.self_view')
+                ->name('finance.receipts.show');
         });
 });
 

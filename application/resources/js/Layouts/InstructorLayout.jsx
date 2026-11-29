@@ -23,7 +23,7 @@ const INSTRUCTOR_NAV = [
     {
         title: 'Billing & Records',
         items: [
-            { key: 'billing', label: 'Billing & Payments', icon: IndianRupee, href: '#' },
+            { key: 'billing', label: 'Billing & Payments', icon: IndianRupee, href: '/instructor/finance' },
             { key: 'documents', label: 'Documents & Certificates', icon: FileText, href: '#' },
             { key: 'reports', label: 'Reports & Analytics', icon: BarChart3, href: '#' },
         ],

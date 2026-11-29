@@ -73,6 +73,19 @@ class RolePermissionSeeder extends Seeder
             ['name' => 'attendance.correct', 'group' => 'attendance', 'label' => 'Correct Attendance Records'],
             ['name' => 'completion.validate', 'group' => 'attendance', 'label' => 'Validate Course Completion'],
             ['name' => 'student.attendance.self_view', 'group' => 'student', 'label' => 'View Own Attendance & Progress'],
+
+            // Finance (Milestone 6)
+            ['name' => 'finance.dashboard.view', 'group' => 'finance', 'label' => 'View Admin Finance Dashboard'],
+            ['name' => 'finance.invoices.view', 'group' => 'finance', 'label' => 'View Invoices'],
+            ['name' => 'finance.invoices.manage', 'group' => 'finance', 'label' => 'Create, Issue & Cancel Invoices'],
+            ['name' => 'finance.discounts.apply', 'group' => 'finance', 'label' => 'Apply Invoice Discounts'],
+            ['name' => 'finance.payments.view', 'group' => 'finance', 'label' => 'View Payments'],
+            ['name' => 'finance.payments.record', 'group' => 'finance', 'label' => 'Record Payments & Allocations'],
+            ['name' => 'finance.allocations.manage', 'group' => 'finance', 'label' => 'Manage Payment Allocations'],
+            ['name' => 'finance.refunds.process', 'group' => 'finance', 'label' => 'Process Refunds'],
+            ['name' => 'finance.adjustments.manage', 'group' => 'finance', 'label' => 'Create Financial Adjustments'],
+            ['name' => 'finance.receipts.view', 'group' => 'finance', 'label' => 'View & Download Receipts'],
+            ['name' => 'student.finance.self_view', 'group' => 'student', 'label' => 'View Own Financial Records & Receipts'],
         ];
 
         foreach ($permissions as $perm) {
@@ -103,6 +116,10 @@ class RolePermissionSeeder extends Seeder
                 'attendance.record',
                 'attendance.correct',
                 'completion.validate',
+                'finance.invoices.view',
+                'finance.payments.view',
+                'finance.payments.record',
+                'finance.receipts.view',
             ])->pluck('id')->all()
         );
 
@@ -116,6 +133,7 @@ class RolePermissionSeeder extends Seeder
                 'student.schedule.self_view',
                 'student.reschedule.request',
                 'student.attendance.self_view',
+                'student.finance.self_view',
             ])->pluck('id')->all()
         );
     }

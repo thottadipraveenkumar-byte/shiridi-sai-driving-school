@@ -33,7 +33,7 @@ const ADMIN_NAV = [
     {
         title: 'Finance & Records',
         items: [
-            { key: 'finance', label: 'Financial Oversight', icon: IndianRupee, href: '#' },
+            { key: 'finance', label: 'Financial Oversight', icon: IndianRupee, href: '/admin/finance' },
             { key: 'documents', label: 'Templates & Issuance', icon: FileText, href: '#' },
             { key: 'learning', label: 'Learning Centre', icon: BookOpen, href: '#' },
             { key: 'reports', label: 'Reports', icon: BarChart3, href: '#' },
