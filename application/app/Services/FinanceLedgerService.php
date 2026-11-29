@@ -23,6 +23,7 @@ class FinanceLedgerService
     public function __construct(
         private readonly FinanceNumberGenerator $numbers,
         private readonly AuditLogger $audit,
+        private readonly NotificationService $notifications,
     ) {}
 
     public function summarizeInvoice(Invoice $invoice): array
@@ -336,6 +337,34 @@ class FinanceLedgerService
 
             if ($lockedInvoice) {
                 [$allocation, $receipt] = $this->createAllocationAndReceipt($payment, $lockedInvoice, round($amountReceived, 2), $actor, $notes, $request);
+            }
+
+            $lockedEnrollment->loadMissing('studentProfile.user');
+            $studentUser = $lockedEnrollment->studentProfile?->user;
+            $amountFormatted = number_format((float) $payment->amount_received, 2);
+
+            $this->notifications->afterCommitNotifyUser(
+                recipient: $studentUser,
+                type: 'payment.recorded',
+                title: 'Payment Recorded',
+                message: "Payment of ₹{$amountFormatted} ({$payment->payment_reference}) has been recorded.",
+                destination: '/student/finance',
+                entityType: 'payment',
+                entityId: $payment->id,
+                idempotencyKey: "payment.recorded:{$payment->id}",
+            );
+
+            if ($receipt !== null) {
+                $this->notifications->afterCommitNotifyUser(
+                    recipient: $studentUser,
+                    type: 'receipt.issued',
+                    title: 'Payment Receipt Issued',
+                    message: "Receipt {$receipt->receipt_number} for ₹{$amountFormatted} is ready to view.",
+                    destination: "/student/finance/receipts/{$receipt->id}",
+                    entityType: 'receipt',
+                    entityId: $receipt->id,
+                    idempotencyKey: "receipt.issued:{$receipt->id}",
+                );
             }
 
             return ['payment' => $payment, 'allocation' => $allocation, 'receipt' => $receipt];

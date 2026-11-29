@@ -1,5 +1,6 @@
 import {
     BarChart3,
+    Bell,
     BookOpen,
     Calendar,
     Car,
@@ -17,7 +18,10 @@ import AppShell from './AppShell';
 const ADMIN_NAV = [
     {
         title: 'Overview',
-        items: [{ key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '/admin/dashboard' }],
+        items: [
+            { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '/admin/dashboard' },
+            { key: 'notifications', label: 'Notifications', icon: Bell, href: '/notifications' },
+        ],
     },
     {
         title: 'Operations & Catalog',

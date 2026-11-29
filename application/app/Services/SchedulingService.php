@@ -25,6 +25,7 @@ class SchedulingService
     public function __construct(
         private readonly ValidityCalculator $validity,
         private readonly AuditLogger $audit,
+        private readonly NotificationService $notifications,
     ) {}
 
     public function proposeSession(
@@ -131,6 +132,35 @@ class SchedulingService
                 request: $request,
             );
 
+            $locked->loadMissing(['enrollment.studentProfile.user', 'instructorProfile.user', 'component']);
+            $dateLabel = $locked->session_date?->format('d M Y') ?? '';
+            $timeLabel = substr((string) $locked->start_time, 0, 5);
+
+            $this->notifications->afterCommitNotifyUser(
+                recipient: $locked->enrollment?->studentProfile?->user,
+                type: 'session.published',
+                title: 'Training Session Published',
+                message: "Your {$locked->component?->name} session on {$dateLabel} at {$timeLabel} is confirmed.",
+                destination: '/student/schedule',
+                entityType: 'training_session',
+                entityId: $locked->id,
+                idempotencyKey: "session.published:{$locked->id}",
+            );
+
+            $instructorUser = $locked->instructorProfile?->user;
+            if ($instructorUser && $instructorUser->id !== $actor->id) {
+                $this->notifications->afterCommitNotifyUser(
+                    recipient: $instructorUser,
+                    type: 'instructor.session_published',
+                    title: 'Session Published to Your Schedule',
+                    message: "Session for {$locked->enrollment?->studentProfile?->full_name} on {$dateLabel} at {$timeLabel} is published.",
+                    destination: '/instructor/scheduling',
+                    entityType: 'training_session',
+                    entityId: $locked->id,
+                    idempotencyKey: "instructor.session_published:{$locked->id}",
+                );
+            }
+
             return $locked->refresh();
         });
     }
@@ -167,6 +197,37 @@ class SchedulingService
                 reason: $reason,
                 request: $request,
             );
+
+            $locked->loadMissing(['enrollment.studentProfile.user', 'instructorProfile.user', 'component']);
+            $dateLabel = $locked->session_date?->format('d M Y') ?? '';
+            $timeLabel = substr((string) $locked->start_time, 0, 5);
+
+            if ($oldStatus === TrainingSessionStatus::Published->value) {
+                $this->notifications->afterCommitNotifyUser(
+                    recipient: $locked->enrollment?->studentProfile?->user,
+                    type: 'session.cancelled',
+                    title: 'Training Session Cancelled',
+                    message: "Your {$locked->component?->name} session on {$dateLabel} at {$timeLabel} was cancelled.",
+                    destination: '/student/schedule',
+                    entityType: 'training_session',
+                    entityId: $locked->id,
+                    idempotencyKey: "session.cancelled:{$locked->id}",
+                );
+            }
+
+            $instructorUser = $locked->instructorProfile?->user;
+            if ($instructorUser && $instructorUser->id !== $actor->id) {
+                $this->notifications->afterCommitNotifyUser(
+                    recipient: $instructorUser,
+                    type: 'instructor.session_cancelled',
+                    title: 'Assigned Session Cancelled',
+                    message: "Session for {$locked->enrollment?->studentProfile?->full_name} on {$dateLabel} at {$timeLabel} was cancelled.",
+                    destination: '/instructor/scheduling',
+                    entityType: 'training_session',
+                    entityId: $locked->id,
+                    idempotencyKey: "instructor.session_cancelled:{$locked->id}",
+                );
+            }
 
             return $locked->refresh();
         });
@@ -273,6 +334,21 @@ class SchedulingService
                 request: $request,
             );
 
+            $lockedReq->loadMissing('studentProfile.user');
+            $newDateLabel = $replacement->session_date?->format('d M Y') ?? '';
+            $newTimeLabel = substr((string) $replacement->start_time, 0, 5);
+
+            $this->notifications->afterCommitNotifyUser(
+                recipient: $lockedReq->studentProfile?->user,
+                type: 'reschedule.approved',
+                title: 'Reschedule Request Approved',
+                message: "Your session has been rescheduled to {$newDateLabel} at {$newTimeLabel}.",
+                destination: '/student/schedule',
+                entityType: 'reschedule_request',
+                entityId: $lockedReq->id,
+                idempotencyKey: "reschedule.approved:{$lockedReq->id}",
+            );
+
             return $lockedReq->refresh();
         });
     }
@@ -307,6 +383,18 @@ class SchedulingService
                 newValues: ['status' => 'rejected'],
                 reason: $reviewNotes,
                 request: $request,
+            );
+
+            $lockedReq->loadMissing('studentProfile.user');
+            $this->notifications->afterCommitNotifyUser(
+                recipient: $lockedReq->studentProfile?->user,
+                type: 'reschedule.rejected',
+                title: 'Reschedule Request Declined',
+                message: 'Your reschedule request was declined. Check Training Schedule for review notes.',
+                destination: '/student/schedule',
+                entityType: 'reschedule_request',
+                entityId: $lockedReq->id,
+                idempotencyKey: "reschedule.rejected:{$lockedReq->id}",
             );
 
             return $lockedReq->refresh();

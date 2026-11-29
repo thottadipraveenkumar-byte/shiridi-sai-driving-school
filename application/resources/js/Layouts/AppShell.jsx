@@ -91,9 +91,29 @@ export default function AppShell({
         </nav>
     );
 
-    const { auth } = usePage().props;
+    const { auth, notifications } = usePage().props;
     const activeUser = auth?.user || user;
     const isAuthenticated = Boolean(auth?.user);
+    const unreadCount = notifications?.unread_count ?? 0;
+    const recentNotifications = notifications?.recent ?? [];
+
+    const openNotification = (item) => {
+        setNotifOpen(false);
+        if (!isAuthenticated) return;
+
+        if (!item.is_read) {
+            router.post(
+                `/notifications/${item.id}/read`,
+                {},
+                {
+                    preserveScroll: true,
+                    onSuccess: () => router.visit(item.destination || '/notifications'),
+                },
+            );
+        } else {
+            router.visit(item.destination || '/notifications');
+        }
+    };
 
     const profileItems = [
         ...(isAuthenticated
@@ -234,45 +254,108 @@ export default function AppShell({
                             </kbd>
                         </button>
 
-                        {/* Notification UI Placeholder */}
+                        {/* Notification Centre */}
                         <div className="relative">
                             <button
                                 type="button"
                                 onClick={() => setNotifOpen((prev) => !prev)}
-                                aria-label="Notifications"
+                                aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
                                 aria-expanded={notifOpen}
-                                className="relative inline-flex h-9 w-9 items-center justify-center rounded-[var(--radius-control)] border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-ink-secondary)] hover:bg-[var(--color-surface-muted)] cursor-pointer"
+                                className="relative inline-flex h-9 min-w-[36px] items-center justify-center gap-1 rounded-[var(--radius-control)] border border-[var(--color-border)] bg-[var(--color-surface)] px-2 text-[var(--color-ink-secondary)] hover:bg-[var(--color-surface-muted)] cursor-pointer"
                             >
-                                <Bell className="h-4 w-4" aria-hidden="true" />
-                                <span
-                                    aria-hidden="true"
-                                    className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-[var(--color-accent)]"
-                                />
+                                <Bell className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                {unreadCount > 0 && (
+                                    <span className="inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--color-brand)] px-1 text-[10px] font-semibold tabular-nums text-white">
+                                        {unreadCount > 99 ? '99+' : unreadCount}
+                                    </span>
+                                )}
                             </button>
                             {notifOpen && (
                                 <div
                                     role="dialog"
                                     aria-label="Notifications panel"
-                                    className="absolute right-0 z-40 mt-2 w-80 max-w-[90vw] rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-md"
+                                    className="fixed left-4 right-4 top-16 z-40 rounded-[var(--radius-card)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-md sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-80"
                                 >
                                     <div className="flex items-center justify-between border-b border-[var(--color-border)] px-4 py-2.5">
                                         <span className="text-sm font-semibold text-[var(--color-ink)]">
                                             Notifications
                                         </span>
-                                        <button
-                                            type="button"
-                                            onClick={() => setNotifOpen(false)}
-                                            aria-label="Close notifications"
-                                            className="text-[var(--color-ink-muted)] hover:text-[var(--color-ink)] cursor-pointer"
-                                        >
-                                            <X className="h-4 w-4" aria-hidden="true" />
-                                        </button>
+                                        <div className="flex items-center gap-2">
+                                            {isAuthenticated && unreadCount > 0 && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                        router.post('/notifications/read-all', {}, { preserveScroll: true })
+                                                    }
+                                                    className="text-xs font-medium text-[var(--color-brand-700)] hover:underline cursor-pointer"
+                                                >
+                                                    Mark all read
+                                                </button>
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={() => setNotifOpen(false)}
+                                                aria-label="Close notifications"
+                                                className="text-[var(--color-ink-muted)] hover:text-[var(--color-ink)] cursor-pointer"
+                                            >
+                                                <X className="h-4 w-4" aria-hidden="true" />
+                                            </button>
+                                        </div>
                                     </div>
-                                    <EmptyState
-                                        icon={Bell}
-                                        title="Notification feed placeholder"
-                                        description="In-app, email, and WhatsApp alerts will appear here once notification modules are implemented."
-                                    />
+                                    {recentNotifications.length === 0 ? (
+                                        <EmptyState
+                                            icon={Bell}
+                                            title="No notifications yet"
+                                            description="You are all caught up."
+                                        />
+                                    ) : (
+                                        <ul className="max-h-80 divide-y divide-[var(--color-border)] overflow-y-auto">
+                                            {recentNotifications.map((item) => (
+                                                <li key={item.id}>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openNotification(item)}
+                                                        className={`w-full px-4 py-3 text-left transition-colors hover:bg-[var(--color-surface-subtle)] cursor-pointer ${
+                                                            !item.is_read ? 'bg-[var(--color-brand-50)]/40' : ''
+                                                        }`}
+                                                    >
+                                                        <div className="flex items-start gap-2">
+                                                            <span
+                                                                className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
+                                                                    !item.is_read
+                                                                        ? 'bg-[var(--color-brand-600)]'
+                                                                        : 'bg-transparent'
+                                                                }`}
+                                                                aria-hidden="true"
+                                                            />
+                                                            <div className="min-w-0 flex-1">
+                                                                <p className="truncate text-xs font-semibold text-[var(--color-ink)]">
+                                                                    {item.title}
+                                                                </p>
+                                                                <p className="mt-0.5 line-clamp-2 text-xs text-[var(--color-ink-muted)]">
+                                                                    {item.message}
+                                                                </p>
+                                                                <p className="mt-1 text-[11px] text-[var(--color-ink-subtle)]">
+                                                                    {item.created_at_relative}
+                                                                </p>
+                                                            </div>
+                                                        </div>
+                                                    </button>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
+                                    {isAuthenticated && (
+                                        <div className="border-t border-[var(--color-border)] px-4 py-2 text-center">
+                                            <Link
+                                                href="/notifications"
+                                                onClick={() => setNotifOpen(false)}
+                                                className="text-xs font-medium text-[var(--color-brand-700)] hover:underline"
+                                            >
+                                                View all notifications
+                                            </Link>
+                                        </div>
+                                    )}
                                 </div>
                             )}
                         </div>

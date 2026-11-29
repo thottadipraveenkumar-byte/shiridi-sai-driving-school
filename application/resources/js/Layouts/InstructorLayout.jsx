@@ -1,4 +1,5 @@
 import {
+    Bell,
     BookOpen,
     Calendar,
     ClipboardCheck,
@@ -26,6 +27,7 @@ const INSTRUCTOR_NAV = [
             { key: 'billing', label: 'Billing & Payments', icon: IndianRupee, href: '/instructor/finance' },
             { key: 'documents', label: 'Documents & Certificates', icon: FileText, href: '/instructor/documents' },
             { key: 'learning', label: 'Learning Centre', icon: BookOpen, href: '/instructor/learning' },
+            { key: 'notifications', label: 'Notifications', icon: Bell, href: '/notifications' },
         ],
     },
 ];

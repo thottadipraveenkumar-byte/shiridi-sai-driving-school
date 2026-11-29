@@ -8,6 +8,8 @@ use App\Models\RescheduleRequest;
 use App\Models\StudentProfile;
 use App\Models\TrainingSession;
 use App\Services\AuditLogger;
+use App\Services\NotificationService;
+use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +20,10 @@ use Inertia\Response;
 
 class ScheduleController extends Controller
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly NotificationService $notifications,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -118,6 +123,31 @@ class ScheduleController extends Controller
                 ],
                 reason: $validated['reason'],
                 request: $request,
+            );
+
+            $session->loadMissing('instructorProfile.user');
+            $instructorUser = $session->instructorProfile?->user;
+            $dateLabel = Carbon::parse($validated['requested_date'])->format('d M Y');
+
+            $this->notifications->afterCommitNotifyUser(
+                recipient: $instructorUser,
+                type: 'instructor.reschedule_requested',
+                title: 'Reschedule Request Submitted',
+                message: "{$profile->full_name} requested to reschedule to {$dateLabel} ({$validated['requested_start_time']}).",
+                destination: '/instructor/scheduling',
+                entityType: 'reschedule_request',
+                entityId: $reschedule->id,
+                idempotencyKey: "instructor.reschedule_requested:{$reschedule->id}",
+            );
+
+            $this->notifications->afterCommitNotifyAdmins(
+                type: 'admin.reschedule_requested',
+                title: 'Student Reschedule Request',
+                message: "{$profile->full_name} requested a reschedule to {$dateLabel}.",
+                destination: '/admin/scheduling',
+                entityType: 'reschedule_request',
+                entityId: $reschedule->id,
+                idempotencyPrefix: "reschedule.requested:{$reschedule->id}",
             );
         });
 

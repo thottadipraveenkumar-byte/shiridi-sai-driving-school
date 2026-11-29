@@ -8,6 +8,7 @@ use App\Models\LessonRecommendation;
 use App\Models\QuizAttempt;
 use App\Models\StudentProfile;
 use App\Services\AuditLogger;
+use App\Services\NotificationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -15,7 +16,10 @@ use Inertia\Response;
 
 class LearningCentreController extends Controller
 {
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AuditLogger $audit,
+        private readonly NotificationService $notifications,
+    ) {}
 
     public function index(): Response
     {
@@ -89,6 +93,20 @@ class LearningCentreController extends Controller
             'note' => $validated['note'] ?? null,
             'created_at' => now(),
         ]);
+
+        $studentProfile = StudentProfile::with('user')->find($validated['student_profile_id']);
+        if ($studentProfile?->user) {
+            $this->notifications->notifyUser(
+                recipient: $studentProfile->user,
+                type: 'learning.lesson_recommended',
+                title: 'Lesson Recommended',
+                message: "{$request->user()->name} recommended \"{$lesson->title}\" in Learning Centre.",
+                destination: "/student/learning/lessons/{$lesson->id}",
+                entityType: 'lesson_recommendation',
+                entityId: $rec->id,
+                idempotencyKey: "learning.recommended:{$rec->id}",
+            );
+        }
 
         $this->audit->log(
             action: 'learning.lesson_recommended',

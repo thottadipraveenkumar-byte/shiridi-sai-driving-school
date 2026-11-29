@@ -30,6 +30,7 @@ class DocumentService
         private readonly CompletionValidator $completionValidator,
         private readonly ValidityCalculator $validity,
         private readonly AuditLogger $audit,
+        private readonly NotificationService $notifications,
     ) {}
 
     public function updateTemplate(
@@ -97,7 +98,7 @@ class DocumentService
     ): IssuedDocument {
         return DB::transaction(function () use ($type, $enrollment, $actor, $invoice, $replaces, $reissueReason, $request): IssuedDocument {
             $lockedEnrollment = CourseEnrollment::whereKey($enrollment->id)
-                ->with(['studentProfile.user:id,email', 'components'])
+                ->with(['studentProfile.user:id,email,is_active', 'components'])
                 ->lockForUpdate()
                 ->firstOrFail();
 
@@ -200,6 +201,42 @@ class DocumentService
                     ],
                     reason: $reissueReason,
                     request: $request,
+                );
+            }
+
+            $studentUser = $lockedEnrollment->studentProfile?->user;
+            if ($type === DocumentType::CompletionCertificate) {
+                $this->notifications->afterCommitNotifyUser(
+                    recipient: $studentUser,
+                    type: 'certificate.issued',
+                    title: 'Completion Certificate Issued',
+                    message: "Your Completion Certificate ({$certificateNumber}) has been issued.",
+                    destination: '/student/documents',
+                    entityType: 'issued_document',
+                    entityId: $issuedDoc->id,
+                    idempotencyKey: "certificate.issued:{$issuedDoc->id}",
+                );
+
+                $this->notifications->afterCommitNotifyAdmins(
+                    type: 'admin.certificate_issued',
+                    title: 'Completion Certificate Issued',
+                    message: "Certificate {$certificateNumber} issued for {$lockedEnrollment->registration_number}.",
+                    destination: '/admin/documents',
+                    entityType: 'issued_document',
+                    entityId: $issuedDoc->id,
+                    idempotencyPrefix: "certificate.issued:{$issuedDoc->id}",
+                    excludeUserId: $actor->id,
+                );
+            } else {
+                $this->notifications->afterCommitNotifyUser(
+                    recipient: $studentUser,
+                    type: 'document.issued',
+                    title: "{$type->label()} Issued",
+                    message: "Your {$type->label()} ({$docNumber}) is now available.",
+                    destination: '/student/documents',
+                    entityType: 'issued_document',
+                    entityId: $issuedDoc->id,
+                    idempotencyKey: "document.issued:{$issuedDoc->id}",
                 );
             }
 

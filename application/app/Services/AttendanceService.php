@@ -20,6 +20,7 @@ class AttendanceService
     public function __construct(
         private readonly ValidityCalculator $validity,
         private readonly AuditLogger $audit,
+        private readonly NotificationService $notifications,
     ) {}
 
     public function record(
@@ -103,6 +104,18 @@ class AttendanceService
                     'actual_duration_minutes' => $duration,
                 ],
                 request: $request,
+            );
+
+            $enrollment->loadMissing('studentProfile.user');
+            $this->notifications->afterCommitNotifyUser(
+                recipient: $enrollment->studentProfile?->user,
+                type: 'attendance.recorded',
+                title: 'Session Attendance Recorded',
+                message: "Attendance marked as {$status->label()} ({$duration} min) for {$enrollment->course_name_snapshot}.",
+                destination: "/student/courses/{$enrollment->id}",
+                entityType: 'session_attendance',
+                entityId: $attendance->id,
+                idempotencyKey: "attendance.recorded:{$attendance->id}",
             );
 
             return $attendance->refresh();

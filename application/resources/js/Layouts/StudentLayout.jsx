@@ -1,4 +1,5 @@
 import {
+    Bell,
     BookOpen,
     Calendar,
     FileText,
@@ -24,6 +25,7 @@ const STUDENT_NAV = [
         items: [
             { key: 'finance', label: 'Fees & Payments', icon: IndianRupee, href: '/student/finance' },
             { key: 'documents', label: 'Documents & Certificates', icon: FileText, href: '/student/documents' },
+            { key: 'notifications', label: 'Notifications', icon: Bell, href: '/notifications' },
             { key: 'profile', label: 'My Profile', icon: User, href: '/student/profile' },
         ],
     },
