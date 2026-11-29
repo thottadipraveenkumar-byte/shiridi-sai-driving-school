@@ -43,4 +43,9 @@ return [
         'report_only' => filter_var(env('SECURITY_CSP_REPORT_ONLY', false), FILTER_VALIDATE_BOOLEAN),
     ],
 
+    'noindex' => filter_var(
+        env('SECURITY_NOINDEX', env('APP_ENV') === 'staging'),
+        FILTER_VALIDATE_BOOLEAN
+    ),
+
 ];

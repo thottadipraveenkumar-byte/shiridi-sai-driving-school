@@ -109,4 +109,15 @@ class SecurityHardeningTest extends TestCase
         $webhook->assertStatus(200);
         $webhook->assertSee('ok-123');
     }
+
+    public function test_staging_emits_x_robots_tag_noindex_and_production_does_not_by_default(): void
+    {
+        Config::set('security.noindex', true);
+        $stagingResponse = $this->get('/');
+        $stagingResponse->assertHeader('X-Robots-Tag', 'noindex, nofollow');
+
+        Config::set('security.noindex', false);
+        $prodResponse = $this->get('/');
+        $this->assertNull($prodResponse->headers->get('X-Robots-Tag'));
+    }
 }

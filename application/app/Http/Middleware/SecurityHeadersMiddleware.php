@@ -18,6 +18,10 @@ class SecurityHeadersMiddleware
         $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
         $response->headers->set('X-Permitted-Cross-Domain-Policies', 'none');
 
+        if (config('security.noindex')) {
+            $response->headers->set('X-Robots-Tag', 'noindex, nofollow');
+        }
+
         if ($this->shouldSendHsts($request)) {
             $maxAge = max(0, (int) config('security.hsts.max_age', 31536000));
             $hsts = "max-age={$maxAge}";
