@@ -86,6 +86,14 @@ class RolePermissionSeeder extends Seeder
             ['name' => 'finance.adjustments.manage', 'group' => 'finance', 'label' => 'Create Financial Adjustments'],
             ['name' => 'finance.receipts.view', 'group' => 'finance', 'label' => 'View & Download Receipts'],
             ['name' => 'student.finance.self_view', 'group' => 'student', 'label' => 'View Own Financial Records & Receipts'],
+
+            // Documents & Certificates (Milestone 7)
+            ['name' => 'documents.view', 'group' => 'documents', 'label' => 'View & Download Issued Documents'],
+            ['name' => 'documents.generate', 'group' => 'documents', 'label' => 'Generate Enrollment Documents'],
+            ['name' => 'documents.reissue', 'group' => 'documents', 'label' => 'Reissue Documents & Certificates'],
+            ['name' => 'documents.templates.manage', 'group' => 'documents', 'label' => 'Manage Document Templates'],
+            ['name' => 'certificates.issue', 'group' => 'documents', 'label' => 'Issue Completion Certificates'],
+            ['name' => 'student.documents.self_view', 'group' => 'student', 'label' => 'View & Download Own Documents'],
         ];
 
         foreach ($permissions as $perm) {
@@ -120,6 +128,9 @@ class RolePermissionSeeder extends Seeder
                 'finance.payments.view',
                 'finance.payments.record',
                 'finance.receipts.view',
+                'documents.view',
+                'documents.generate',
+                'certificates.issue',
             ])->pluck('id')->all()
         );
 
@@ -134,6 +145,7 @@ class RolePermissionSeeder extends Seeder
                 'student.reschedule.request',
                 'student.attendance.self_view',
                 'student.finance.self_view',
+                'student.documents.self_view',
             ])->pluck('id')->all()
         );
     }

@@ -103,3 +103,16 @@ This log records confirmed product decisions, Hostinger hPanel compatibility fin
 - **Duplicate Submission Protection:** `payments` and `refunds` support unique `submission_token` keys plus transactional row locks (`lockForUpdate()`) on `invoices` and `payments` to prevent over-allocation, over-refunding, and double submissions.
 - **Permission-Controlled Instructor Finance:** Instructors do **not** receive full finance dashboard access, discounts, refunds, or adjustments by default. Only `finance.invoices.view`, `finance.payments.view`, `finance.payments.record`, and `finance.receipts.view` are seeded for `Instructor`; `finance.discounts.apply` and `finance.refunds.process` remain explicitly toggleable by Admin via `Role Permissions`.
 - **Receipts (A5 Landscape):** Generated on demand from an immutable `receipts.snapshot_data` JSON record using `barryvdh/laravel-dompdf` (`setPaper('a5', 'landscape')`) behind policy-enforced download/preview routes.
+
+---
+
+## 10. Milestone 7 Architectural Decisions (Documents, Versioning & Certificates)
+
+- **Exact PDF Formats (DomPDF):**
+  - `A4 Portrait`: `form_14`, `admission_form`, `attendance_report`, `training_report`
+  - `A5 Landscape`: `invoice`, `final_payment_summary`
+  - `A4 Landscape`: `completion_certificate`
+- **Template Versioning:** `document_templates` tracks active template configuration and `current_version`; every create/update appends an immutable `document_template_versions` row (`LogicException` on update/delete). Issued documents link to the exact `template_version_id` used at issuance, so later template edits never alter previously issued documents.
+- **Issued Document Immutability & Private Storage:** `issued_documents` and `certificate_records` are append-only (`LogicException` on update/delete), store an immutable `snapshot_data` JSON payload, and persist generated PDFs on the private `local` disk (`storage/app/private/documents/...`, outside `public_html`), served only through policy-authorized controller routes.
+- **Strict Completion Certificate Gate:** `DocumentService::issueDocument()` for `completion_certificate` locks the `course_enrollments` row and enforces: `status === Completed`, `completed_at !== null`, `!validity_review_required`, `!ValidityCalculator::isExpiredOn()`, and `CompletionValidator::calculateProgress()['all_requirements_met'] === true`. Duplicate certificates are blocked unless using the explicit Admin-authorized `reissueCertificate()` workflow with a mandatory reason.
+- **Single Source of Truth:** Financial figures in `invoice` and `final_payment_summary` are read exclusively from `FinanceLedgerService`; attendance/progress figures in `attendance_report`, `training_report`, and `form_14` are read exclusively from `CompletionValidator` and verified `session_attendance` records.

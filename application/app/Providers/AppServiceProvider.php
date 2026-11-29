@@ -5,8 +5,10 @@ namespace App\Providers;
 use App\Models\AuditLog;
 use App\Models\Course;
 use App\Models\CourseEnrollment;
+use App\Models\DocumentTemplate;
 use App\Models\InstructorProfile;
 use App\Models\Invoice;
+use App\Models\IssuedDocument;
 use App\Models\Payment;
 use App\Models\Receipt;
 use App\Models\RescheduleRequest;
@@ -18,8 +20,10 @@ use App\Models\Vehicle;
 use App\Policies\AuditLogPolicy;
 use App\Policies\CourseEnrollmentPolicy;
 use App\Policies\CoursePolicy;
+use App\Policies\DocumentTemplatePolicy;
 use App\Policies\InstructorProfilePolicy;
 use App\Policies\InvoicePolicy;
+use App\Policies\IssuedDocumentPolicy;
 use App\Policies\PaymentPolicy;
 use App\Policies\ReceiptPolicy;
 use App\Policies\RescheduleRequestPolicy;
@@ -53,5 +57,7 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Invoice::class, InvoicePolicy::class);
         Gate::policy(Payment::class, PaymentPolicy::class);
         Gate::policy(Receipt::class, ReceiptPolicy::class);
+        Gate::policy(DocumentTemplate::class, DocumentTemplatePolicy::class);
+        Gate::policy(IssuedDocument::class, IssuedDocumentPolicy::class);
     }
 }

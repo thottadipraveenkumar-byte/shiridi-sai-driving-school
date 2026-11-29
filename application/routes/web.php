@@ -9,11 +9,13 @@ use App\Http\Controllers\Admin\VehicleController as AdminVehicleController;
 use App\Http\Controllers\AttendanceController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordResetController;
+use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\Instructor\EnrollmentController as InstructorEnrollmentController;
 use App\Http\Controllers\Instructor\StudentProfileController as InstructorStudentProfileController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SchedulingController;
+use App\Http\Controllers\Student\DocumentController as StudentDocumentController;
 use App\Http\Controllers\Student\EnrollmentController as StudentEnrollmentController;
 use App\Http\Controllers\Student\FinanceController as StudentFinanceController;
 use App\Http\Controllers\Student\ProfileController as StudentProfileController;
@@ -192,6 +194,22 @@ Route::middleware('auth')->group(function () {
             Route::get('/finance/receipts/{receipt}', [FinanceController::class, 'downloadReceipt'])
                 ->middleware('permission:finance.receipts.view')
                 ->name('finance.receipts.show');
+
+            // Documents & Certificates
+            Route::get('/documents', [DocumentController::class, 'index'])
+                ->middleware('permission:documents.view')
+                ->name('documents.index');
+            Route::post('/documents/generate', [DocumentController::class, 'generate'])
+                ->name('documents.generate');
+            Route::post('/documents/{document}/reissue', [DocumentController::class, 'reissue'])
+                ->middleware('permission:documents.reissue')
+                ->name('documents.reissue');
+            Route::get('/documents/{document}/download', [DocumentController::class, 'download'])
+                ->middleware('permission:documents.view')
+                ->name('documents.download');
+            Route::put('/documents/templates/{template}', [DocumentController::class, 'updateTemplate'])
+                ->middleware('permission:documents.templates.manage')
+                ->name('documents.templates.update');
         });
 
     // Instructor Panel (Role: instructor)
@@ -275,6 +293,16 @@ Route::middleware('auth')->group(function () {
             Route::get('/finance/receipts/{receipt}', [FinanceController::class, 'downloadReceipt'])
                 ->middleware('permission:finance.receipts.view')
                 ->name('finance.receipts.show');
+
+            // Documents & Certificates
+            Route::get('/documents', [DocumentController::class, 'index'])
+                ->middleware('permission:documents.view')
+                ->name('documents.index');
+            Route::post('/documents/generate', [DocumentController::class, 'generate'])
+                ->name('documents.generate');
+            Route::get('/documents/{document}/download', [DocumentController::class, 'download'])
+                ->middleware('permission:documents.view')
+                ->name('documents.download');
         });
 
     // Student Portal (Role: student)
@@ -317,6 +345,14 @@ Route::middleware('auth')->group(function () {
             Route::get('/finance/receipts/{receipt}', [StudentFinanceController::class, 'downloadReceipt'])
                 ->middleware('permission:student.finance.self_view')
                 ->name('finance.receipts.show');
+
+            // Student Documents & Certificates (Read-Only)
+            Route::get('/documents', [StudentDocumentController::class, 'index'])
+                ->middleware('permission:student.documents.self_view')
+                ->name('documents.index');
+            Route::get('/documents/{document}/download', [StudentDocumentController::class, 'download'])
+                ->middleware('permission:student.documents.self_view')
+                ->name('documents.download');
         });
 });
 
