@@ -5,13 +5,16 @@ use App\Http\Controllers\Admin\CourseController as AdminCourseController;
 use App\Http\Controllers\Admin\EnrollmentController as AdminEnrollmentController;
 use App\Http\Controllers\Admin\PermissionController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
+use App\Http\Controllers\Admin\VehicleController as AdminVehicleController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\Instructor\EnrollmentController as InstructorEnrollmentController;
 use App\Http\Controllers\Instructor\StudentProfileController as InstructorStudentProfileController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\SchedulingController;
 use App\Http\Controllers\Student\EnrollmentController as StudentEnrollmentController;
 use App\Http\Controllers\Student\ProfileController as StudentProfileController;
+use App\Http\Controllers\Student\ScheduleController as StudentScheduleController;
 use App\Http\Middleware\EnsureLocalOrTesting;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -100,6 +103,43 @@ Route::middleware('auth')->group(function () {
             Route::patch('/enrollments/{enrollment}/cancel', [AdminEnrollmentController::class, 'cancel'])
                 ->middleware('permission:enrollments.manage')
                 ->name('enrollments.cancel');
+
+            // Vehicles & Maintenance
+            Route::get('/vehicles', [AdminVehicleController::class, 'index'])
+                ->middleware('permission:vehicles.view')
+                ->name('vehicles.index');
+            Route::post('/vehicles', [AdminVehicleController::class, 'store'])
+                ->middleware('permission:vehicles.manage')
+                ->name('vehicles.store');
+            Route::put('/vehicles/{vehicle}', [AdminVehicleController::class, 'update'])
+                ->middleware('permission:vehicles.manage')
+                ->name('vehicles.update');
+            Route::post('/vehicles/{vehicle}/maintenance', [AdminVehicleController::class, 'storeMaintenance'])
+                ->middleware('permission:vehicles.manage')
+                ->name('vehicles.maintenance.store');
+            Route::patch('/maintenance/{maintenance}/cancel', [AdminVehicleController::class, 'cancelMaintenance'])
+                ->middleware('permission:vehicles.manage')
+                ->name('vehicles.maintenance.cancel');
+
+            // Scheduling & Reschedules
+            Route::get('/scheduling', [SchedulingController::class, 'index'])
+                ->middleware('permission:scheduling.view')
+                ->name('scheduling.index');
+            Route::post('/scheduling/propose', [SchedulingController::class, 'propose'])
+                ->middleware('permission:scheduling.manage')
+                ->name('scheduling.propose');
+            Route::patch('/scheduling/{session}/publish', [SchedulingController::class, 'publish'])
+                ->middleware('permission:scheduling.publish')
+                ->name('scheduling.publish');
+            Route::patch('/scheduling/{session}/cancel', [SchedulingController::class, 'cancel'])
+                ->middleware('permission:scheduling.manage')
+                ->name('scheduling.cancel');
+            Route::patch('/reschedules/{rescheduleRequest}/approve', [SchedulingController::class, 'approveReschedule'])
+                ->middleware('permission:reschedules.review')
+                ->name('reschedules.approve');
+            Route::patch('/reschedules/{rescheduleRequest}/reject', [SchedulingController::class, 'rejectReschedule'])
+                ->middleware('permission:reschedules.review')
+                ->name('reschedules.reject');
         });
 
     // Instructor Panel (Role: instructor)
@@ -130,6 +170,25 @@ Route::middleware('auth')->group(function () {
             Route::get('/enrollments/{enrollment}', [InstructorEnrollmentController::class, 'show'])
                 ->middleware('permission:enrollments.view')
                 ->name('enrollments.show');
+
+            Route::get('/scheduling', [SchedulingController::class, 'index'])
+                ->middleware('permission:scheduling.view')
+                ->name('scheduling.index');
+            Route::post('/scheduling/propose', [SchedulingController::class, 'propose'])
+                ->middleware('permission:scheduling.manage')
+                ->name('scheduling.propose');
+            Route::patch('/scheduling/{session}/publish', [SchedulingController::class, 'publish'])
+                ->middleware('permission:scheduling.publish')
+                ->name('scheduling.publish');
+            Route::patch('/scheduling/{session}/cancel', [SchedulingController::class, 'cancel'])
+                ->middleware('permission:scheduling.manage')
+                ->name('scheduling.cancel');
+            Route::patch('/reschedules/{rescheduleRequest}/approve', [SchedulingController::class, 'approveReschedule'])
+                ->middleware('permission:reschedules.review')
+                ->name('reschedules.approve');
+            Route::patch('/reschedules/{rescheduleRequest}/reject', [SchedulingController::class, 'rejectReschedule'])
+                ->middleware('permission:reschedules.review')
+                ->name('reschedules.reject');
         });
 
     // Student Portal (Role: student)
@@ -154,6 +213,13 @@ Route::middleware('auth')->group(function () {
             Route::get('/courses/{enrollment}', [StudentEnrollmentController::class, 'show'])
                 ->middleware('permission:student.enrollments.self_view')
                 ->name('courses.show');
+
+            Route::get('/schedule', [StudentScheduleController::class, 'index'])
+                ->middleware('permission:student.schedule.self_view')
+                ->name('schedule.index');
+            Route::post('/schedule/{session}/reschedule', [StudentScheduleController::class, 'requestReschedule'])
+                ->middleware('permission:student.reschedule.request')
+                ->name('schedule.reschedule');
         });
 });
 

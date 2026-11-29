@@ -56,6 +56,16 @@ class RolePermissionSeeder extends Seeder
             ['name' => 'enrollments.create', 'group' => 'enrollments', 'label' => 'Create Course Enrollments'],
             ['name' => 'enrollments.manage', 'group' => 'enrollments', 'label' => 'Manage Enrollment Lifecycle'],
             ['name' => 'student.enrollments.self_view', 'group' => 'student', 'label' => 'View Own Enrollments'],
+
+            // Vehicles & Scheduling (Milestone 4)
+            ['name' => 'vehicles.view', 'group' => 'vehicles', 'label' => 'View Vehicles & Maintenance'],
+            ['name' => 'vehicles.manage', 'group' => 'vehicles', 'label' => 'Manage Vehicles & Maintenance'],
+            ['name' => 'scheduling.view', 'group' => 'scheduling', 'label' => 'View Training Schedules'],
+            ['name' => 'scheduling.manage', 'group' => 'scheduling', 'label' => 'Propose & Cancel Schedules'],
+            ['name' => 'scheduling.publish', 'group' => 'scheduling', 'label' => 'Publish Training Schedules'],
+            ['name' => 'reschedules.review', 'group' => 'scheduling', 'label' => 'Review Student Reschedule Requests'],
+            ['name' => 'student.schedule.self_view', 'group' => 'student', 'label' => 'View Own Published Schedule'],
+            ['name' => 'student.reschedule.request', 'group' => 'student', 'label' => 'Submit Reschedule Requests'],
         ];
 
         foreach ($permissions as $perm) {
@@ -77,6 +87,11 @@ class RolePermissionSeeder extends Seeder
                 'courses.view',
                 'enrollments.view',
                 'enrollments.create',
+                'vehicles.view',
+                'scheduling.view',
+                'scheduling.manage',
+                'scheduling.publish',
+                'reschedules.review',
             ])->pluck('id')->all()
         );
 
@@ -87,6 +102,8 @@ class RolePermissionSeeder extends Seeder
                 'student.profile.self_view',
                 'student.profile.self_update',
                 'student.enrollments.self_view',
+                'student.schedule.self_view',
+                'student.reschedule.request',
             ])->pluck('id')->all()
         );
     }

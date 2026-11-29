@@ -70,3 +70,13 @@ This log records confirmed product decisions, Hostinger hPanel compatibility fin
 - **Simulator Applicability:** Recorded per enrollment (`simulator_included` boolean). When `false`, any `simulator` component in `enrollment_components` is recorded with `is_applicable = false` and `is_required = false` so future completion checks exclude it.
 - **Course Validity Commencement & Expiry:** Enrollments start in `pending_commencement` with `commencement_date = NULL` and `expiry_date = NULL`. Validity (`30` inclusive calendar days, i.e., `commencement_date + (validity_days - 1)` days, including Sundays and holidays) commences only upon the first verified attended lesson (Milestone 5). Once set, `commencement_date` cannot be silently modified. Enrollments past `expiry_date` without completion transition to `expired_incomplete` (`Expired – Incomplete`).
 - **Deferred Future Milestones:** Scheduling, attendance marking, payment/invoice ledger, and certificate issuance remain excluded in Milestone 3; `course_enrollments` and `enrollment_components` expose clean foreign-key anchors for Milestones 4–7.
+
+---
+
+## 7. Milestone 4 Architectural Decisions (Vehicles, Availability & Scheduling)
+
+- **Conflict Prevention on MySQL/MariaDB Shared Hosting:** Because MySQL/MariaDB does not support PostgreSQL-style GiST range-exclusion constraints, all scheduling writes (`propose`, `publish`, `reschedule approve`) execute inside `DB::transaction()` and acquire deterministic `SELECT ... FOR UPDATE` (`lockForUpdate()`) locks on the target `instructor_profiles`, `vehicles`, and `course_enrollments` rows before running overlap queries (`starts_at < newEndsAt AND ends_at > newStartsAt`).
+- **Session Lifecycle & Visibility:** `training_sessions.status` uses `proposed`, `published`, `cancelled`, and `rescheduled`. Students only see `published`, `cancelled`, and `rescheduled` sessions (unpublished `proposed` sessions remain internal until an Instructor/Admin publishes them).
+- **Rescheduling Traceability:** Approving a `reschedule_requests` record marks the original session `rescheduled`, creates a new `published` replacement session linked via `replaces_session_id` / `replaced_by_session_id`, and never silently overwrites the original appointment or extends `course_enrollments.expiry_date`.
+- **Validity & Requirement Guardrails:** Scheduling is blocked for `expired_incomplete`, `completed`, and `cancelled` enrollments, past `expiry_date`, for `is_applicable = false` components, or beyond `required_sessions` for a component.
+- **Timezone:** All session date/time inputs and overlap checks are normalized in `Asia/Kolkata`.

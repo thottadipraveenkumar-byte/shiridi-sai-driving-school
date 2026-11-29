@@ -16,7 +16,7 @@ const INSTRUCTOR_NAV = [
             { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '/instructor/dashboard' },
             { key: 'students', label: 'Students & Intake', icon: UserPlus, href: '/instructor/students' },
             { key: 'enrollments', label: 'Course Enrollments', icon: ClipboardCheck, href: '/instructor/enrollments' },
-            { key: 'calendar', label: 'Training Calendar', icon: Calendar, href: '#' },
+            { key: 'calendar', label: 'Training Calendar', icon: Calendar, href: '/instructor/scheduling' },
             { key: 'attendance', label: 'Attendance', icon: ClipboardCheck, href: '#' },
         ],
     },

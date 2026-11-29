@@ -6,14 +6,20 @@ use App\Models\AuditLog;
 use App\Models\Course;
 use App\Models\CourseEnrollment;
 use App\Models\InstructorProfile;
+use App\Models\RescheduleRequest;
 use App\Models\StudentProfile;
+use App\Models\TrainingSession;
 use App\Models\User;
+use App\Models\Vehicle;
 use App\Policies\AuditLogPolicy;
 use App\Policies\CourseEnrollmentPolicy;
 use App\Policies\CoursePolicy;
 use App\Policies\InstructorProfilePolicy;
+use App\Policies\RescheduleRequestPolicy;
 use App\Policies\StudentProfilePolicy;
+use App\Policies\TrainingSessionPolicy;
 use App\Policies\UserPolicy;
+use App\Policies\VehiclePolicy;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
@@ -32,5 +38,8 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(AuditLog::class, AuditLogPolicy::class);
         Gate::policy(Course::class, CoursePolicy::class);
         Gate::policy(CourseEnrollment::class, CourseEnrollmentPolicy::class);
+        Gate::policy(Vehicle::class, VehiclePolicy::class);
+        Gate::policy(TrainingSession::class, TrainingSessionPolicy::class);
+        Gate::policy(RescheduleRequest::class, RescheduleRequestPolicy::class);
     }
 }
