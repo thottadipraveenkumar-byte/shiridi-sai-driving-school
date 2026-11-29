@@ -7,6 +7,7 @@ use App\Models\NotificationPreference;
 use App\Models\User;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class WhatsAppCloudApiService
@@ -181,5 +182,21 @@ class WhatsAppCloudApiService
             'failure_category' => $category,
             'failure_message' => $sanitized,
         ]);
+
+        $logContext = [
+            'delivery_id' => $delivery->id,
+            'notification_type' => $delivery->notification_type,
+            'channel' => $delivery->channel,
+            'attempt' => $delivery->attempt_count,
+            'max_attempts' => $delivery->max_attempts,
+            'failure_category' => $category,
+            'message' => $sanitized,
+        ];
+
+        if ($canRetry) {
+            Log::warning('WhatsApp delivery failed; retry scheduled.', $logContext);
+        } else {
+            Log::error('WhatsApp delivery failed permanently or exhausted retries.', $logContext);
+        }
     }
 }
