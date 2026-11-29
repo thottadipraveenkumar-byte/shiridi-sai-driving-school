@@ -1,5 +1,5 @@
-import { Head, router } from '@inertiajs/react';
-import { Bell, Check, CheckCheck, ExternalLink } from 'lucide-react';
+import { Head, Link, router } from '@inertiajs/react';
+import { Bell, Check, CheckCheck, ExternalLink, SlidersHorizontal } from 'lucide-react';
 import AdminLayout from '../../Layouts/AdminLayout';
 import InstructorLayout from '../../Layouts/InstructorLayout';
 import StudentLayout from '../../Layouts/StudentLayout';
@@ -69,16 +69,24 @@ export default function NotificationsIndex({
                 title="Notification Centre"
                 subtitle={`${unreadCount} unread notification${unreadCount === 1 ? '' : 's'} · Asia/Kolkata`}
                 actions={
-                    unreadCount > 0 && (
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => router.post('/notifications/read-all', {}, { preserveScroll: true })}
-                        >
-                            <CheckCheck className="h-4 w-4" aria-hidden="true" />
-                            Mark all as read
-                        </Button>
-                    )
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Link href="/notifications/preferences">
+                            <Button size="sm" variant="outline">
+                                <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                                Channel Preferences
+                            </Button>
+                        </Link>
+                        {unreadCount > 0 && (
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => router.post('/notifications/read-all', {}, { preserveScroll: true })}
+                            >
+                                <CheckCheck className="h-4 w-4" aria-hidden="true" />
+                                Mark all as read
+                            </Button>
+                        )}
+                    </div>
                 }
             />
 

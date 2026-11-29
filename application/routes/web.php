@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\CourseController as AdminCourseController;
 use App\Http\Controllers\Admin\EnrollmentController as AdminEnrollmentController;
 use App\Http\Controllers\Admin\LearningCentreController as AdminLearningCentreController;
+use App\Http\Controllers\Admin\NotificationDeliveryController as AdminNotificationDeliveryController;
 use App\Http\Controllers\Admin\PermissionController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Admin\VehicleController as AdminVehicleController;
@@ -13,6 +14,8 @@ use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\NotificationPreferenceController;
+use App\Http\Controllers\Webhooks\WhatsAppWebhookController;
 use App\Http\Controllers\Instructor\DashboardController as InstructorDashboardController;
 use App\Http\Controllers\Instructor\EnrollmentController as InstructorEnrollmentController;
 use App\Http\Controllers\Instructor\LearningCentreController as InstructorLearningCentreController;
@@ -36,6 +39,10 @@ Route::get('/', function () {
         'timezone' => config('app.timezone'),
     ]);
 });
+
+// Meta WhatsApp Business Cloud API Webhook (Signature-verified, CSRF-exempt)
+Route::get('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'verify'])->name('webhooks.whatsapp.verify');
+Route::post('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'handle'])->name('webhooks.whatsapp.handle');
 
 // Guest Authentication Routes
 Route::middleware('guest')->group(function () {
@@ -63,6 +70,13 @@ Route::middleware('auth')->group(function () {
         ->name('notifications.read_all');
     Route::post('/notifications/{id}/read', [NotificationController::class, 'markAsRead'])
         ->name('notifications.read');
+
+    Route::get('/notifications/preferences', [NotificationPreferenceController::class, 'show'])
+        ->name('notifications.preferences');
+    Route::patch('/notifications/preferences', [NotificationPreferenceController::class, 'update'])
+        ->name('notifications.preferences.update');
+    Route::post('/notifications/preferences/whatsapp-opt-out', [NotificationPreferenceController::class, 'optOutWhatsApp'])
+        ->name('notifications.preferences.opt_out');
 
     // Admin Panel (Role: admin)
     Route::prefix('admin')
@@ -96,6 +110,20 @@ Route::middleware('auth')->group(function () {
             Route::get('/audit-logs', [AuditLogController::class, 'index'])
                 ->middleware('permission:audit.view')
                 ->name('audit-logs.index');
+
+            // External Notification Delivery Monitoring & Safe Provider Testing
+            Route::get('/notifications', [AdminNotificationDeliveryController::class, 'index'])
+                ->middleware('permission:audit.view')
+                ->name('notifications.index');
+            Route::post('/notifications/{delivery}/retry', [AdminNotificationDeliveryController::class, 'retry'])
+                ->middleware('permission:audit.view')
+                ->name('notifications.retry');
+            Route::post('/notifications/test-email', [AdminNotificationDeliveryController::class, 'sendTestEmail'])
+                ->middleware('permission:audit.view')
+                ->name('notifications.test_email');
+            Route::post('/notifications/test-whatsapp', [AdminNotificationDeliveryController::class, 'sendTestWhatsApp'])
+                ->middleware('permission:audit.view')
+                ->name('notifications.test_whatsapp');
 
             Route::get('/courses', [AdminCourseController::class, 'index'])
                 ->middleware('permission:courses.view')

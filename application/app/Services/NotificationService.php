@@ -138,7 +138,7 @@ class NotificationService
         ];
 
         try {
-            return InAppNotification::create([
+            $notification = InAppNotification::create([
                 'id' => (string) Str::uuid(),
                 'type' => $type,
                 'notifiable_type' => $recipient->getMorphClass(),
@@ -147,6 +147,14 @@ class NotificationService
                 'idempotency_key' => $idempotencyKey,
                 'read_at' => null,
             ]);
+
+            try {
+                app(ExternalNotificationDispatcher::class)->enqueueForNotification($notification, $recipient);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+
+            return $notification;
         } catch (QueryException $e) {
             // Gracefully absorb concurrent duplicate idempotency_key constraint violations.
             if ($idempotencyKey !== null && in_array((string) $e->getCode(), ['23000', '23505'], true)) {

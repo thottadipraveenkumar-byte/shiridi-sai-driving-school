@@ -48,6 +48,7 @@ const ADMIN_NAV = [
         items: [
             { key: 'website', label: 'Website CMS & SEO', icon: Globe, href: '#' },
             { key: 'permissions', label: 'Role Permissions', icon: ShieldCheck, href: '/admin/permissions' },
+            { key: 'notification-deliveries', label: 'Email & WhatsApp Logs', icon: Bell, href: '/admin/notifications' },
             { key: 'audit', label: 'Audit Logs', icon: Settings, href: '/admin/audit-logs' },
         ],
     },
