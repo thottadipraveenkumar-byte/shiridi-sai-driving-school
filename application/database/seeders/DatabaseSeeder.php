@@ -13,7 +13,10 @@ class DatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        $this->call(RolePermissionSeeder::class);
+        $this->call([
+            RolePermissionSeeder::class,
+            CourseSeeder::class,
+        ]);
 
         $admin = User::updateOrCreate(
             ['email' => 'admin@srishiridisai.test'],

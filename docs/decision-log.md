@@ -60,3 +60,13 @@ This log records confirmed product decisions, Hostinger hPanel compatibility fin
 - **Three-Role RBAC (`roles`, `permissions`, `role_permissions`, `user_roles`):** Strictly `admin`, `instructor`, and `student` (no `staff` role). Permissions are explicit, seeded idempotently, and checked server-side via middleware and Laravel Policies (no blanket bypasses).
 - **Profile Separation (`student_profiles`, `instructor_profiles`):** Profiles are separated from `users` so future enrollments (`course_enrollments`) can link cleanly to `student_profiles` while keeping authentication credentials isolated.
 - **Append-Only Audit Foundation (`audit_logs`):** `AuditLog` blocks model updates and deletions at the application layer and records actor, role snapshot, action, target entity, old/new JSON diffs, reason, IP, and user agent for auth events, role/permission mutations, user status changes, profile updates, and denied access attempts.
+
+---
+
+## 6. Milestone 3 Architectural Decisions (Courses, Enrollments, Numbering & Validity)
+
+- **Registration Numbering Format:** `SSS-{YYYY}-{NNNNN}` (e.g., `SSS-2026-00001`), where `{YYYY}` is the current year in `Asia/Kolkata`. Generated inside a database transaction using a `sequence_counters` row lock (`SELECT ... FOR UPDATE`) and backed by a `UNIQUE` index on `course_enrollments.registration_number` to prevent duplicates under concurrent creation.
+- **Course Catalog & Enrollment Snapshots:** `courses` and `course_components` are configurable by Admin. Creating a `course_enrollment` copies course metadata, fee, validity days, and `enrollment_components` into snapshot columns/rows so future catalog edits never alter historical enrollments.
+- **Simulator Applicability:** Recorded per enrollment (`simulator_included` boolean). When `false`, any `simulator` component in `enrollment_components` is recorded with `is_applicable = false` and `is_required = false` so future completion checks exclude it.
+- **Course Validity Commencement & Expiry:** Enrollments start in `pending_commencement` with `commencement_date = NULL` and `expiry_date = NULL`. Validity (`30` inclusive calendar days, i.e., `commencement_date + (validity_days - 1)` days, including Sundays and holidays) commences only upon the first verified attended lesson (Milestone 5). Once set, `commencement_date` cannot be silently modified. Enrollments past `expiry_date` without completion transition to `expired_incomplete` (`Expired – Incomplete`).
+- **Deferred Future Milestones:** Scheduling, attendance marking, payment/invoice ledger, and certificate issuance remain excluded in Milestone 3; `course_enrollments` and `enrollment_components` expose clean foreign-key anchors for Milestones 4–7.

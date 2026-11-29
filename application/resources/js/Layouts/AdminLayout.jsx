@@ -23,9 +23,9 @@ const ADMIN_NAV = [
         title: 'Operations & Catalog',
         items: [
             { key: 'users', label: 'Users & Profiles', icon: Users, href: '/admin/users' },
-            { key: 'courses', label: 'Courses & Requirements', icon: GraduationCap, href: '#' },
+            { key: 'courses', label: 'Courses & Requirements', icon: GraduationCap, href: '/admin/courses' },
             { key: 'vehicles', label: 'Vehicles & Maintenance', icon: Car, href: '#' },
-            { key: 'enrollments', label: 'Enrollments & Extensions', icon: ShieldCheck, href: '#' },
+            { key: 'enrollments', label: 'Enrollments & Extensions', icon: ShieldCheck, href: '/admin/enrollments' },
             { key: 'scheduling', label: 'Scheduling & Attendance', icon: Calendar, href: '#' },
         ],
     },

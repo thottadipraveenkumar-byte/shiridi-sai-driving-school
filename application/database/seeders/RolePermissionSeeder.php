@@ -48,6 +48,14 @@ class RolePermissionSeeder extends Seeder
             ['name' => 'student.dashboard.view', 'group' => 'student', 'label' => 'View Student Dashboard'],
             ['name' => 'student.profile.self_view', 'group' => 'student', 'label' => 'View Own Student Profile'],
             ['name' => 'student.profile.self_update', 'group' => 'student', 'label' => 'Update Allowed Own Profile Fields'],
+
+            // Courses & Enrollments (Milestone 3)
+            ['name' => 'courses.view', 'group' => 'courses', 'label' => 'View Course Catalog'],
+            ['name' => 'courses.manage', 'group' => 'courses', 'label' => 'Create & Manage Courses'],
+            ['name' => 'enrollments.view', 'group' => 'enrollments', 'label' => 'View Course Enrollments'],
+            ['name' => 'enrollments.create', 'group' => 'enrollments', 'label' => 'Create Course Enrollments'],
+            ['name' => 'enrollments.manage', 'group' => 'enrollments', 'label' => 'Manage Enrollment Lifecycle'],
+            ['name' => 'student.enrollments.self_view', 'group' => 'student', 'label' => 'View Own Enrollments'],
         ];
 
         foreach ($permissions as $perm) {
@@ -66,6 +74,9 @@ class RolePermissionSeeder extends Seeder
                 'students.profile.view',
                 'students.profile.create',
                 'students.profile.update',
+                'courses.view',
+                'enrollments.view',
+                'enrollments.create',
             ])->pluck('id')->all()
         );
 
@@ -75,6 +86,7 @@ class RolePermissionSeeder extends Seeder
                 'student.dashboard.view',
                 'student.profile.self_view',
                 'student.profile.self_update',
+                'student.enrollments.self_view',
             ])->pluck('id')->all()
         );
     }

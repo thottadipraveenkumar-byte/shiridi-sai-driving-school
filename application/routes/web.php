@@ -1,12 +1,16 @@
 <?php
 
 use App\Http\Controllers\Admin\AuditLogController;
+use App\Http\Controllers\Admin\CourseController as AdminCourseController;
+use App\Http\Controllers\Admin\EnrollmentController as AdminEnrollmentController;
 use App\Http\Controllers\Admin\PermissionController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\Auth\PasswordResetController;
+use App\Http\Controllers\Instructor\EnrollmentController as InstructorEnrollmentController;
 use App\Http\Controllers\Instructor\StudentProfileController as InstructorStudentProfileController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\Student\EnrollmentController as StudentEnrollmentController;
 use App\Http\Controllers\Student\ProfileController as StudentProfileController;
 use App\Http\Middleware\EnsureLocalOrTesting;
 use Illuminate\Support\Facades\Route;
@@ -70,6 +74,32 @@ Route::middleware('auth')->group(function () {
             Route::get('/audit-logs', [AuditLogController::class, 'index'])
                 ->middleware('permission:audit.view')
                 ->name('audit-logs.index');
+
+            Route::get('/courses', [AdminCourseController::class, 'index'])
+                ->middleware('permission:courses.view')
+                ->name('courses.index');
+            Route::post('/courses', [AdminCourseController::class, 'store'])
+                ->middleware('permission:courses.manage')
+                ->name('courses.store');
+            Route::put('/courses/{course}', [AdminCourseController::class, 'update'])
+                ->middleware('permission:courses.manage')
+                ->name('courses.update');
+            Route::patch('/courses/{course}/status', [AdminCourseController::class, 'toggleStatus'])
+                ->middleware('permission:courses.manage')
+                ->name('courses.status');
+
+            Route::get('/enrollments', [AdminEnrollmentController::class, 'index'])
+                ->middleware('permission:enrollments.view')
+                ->name('enrollments.index');
+            Route::post('/enrollments', [AdminEnrollmentController::class, 'store'])
+                ->middleware('permission:enrollments.create')
+                ->name('enrollments.store');
+            Route::get('/enrollments/{enrollment}', [AdminEnrollmentController::class, 'show'])
+                ->middleware('permission:enrollments.view')
+                ->name('enrollments.show');
+            Route::patch('/enrollments/{enrollment}/cancel', [AdminEnrollmentController::class, 'cancel'])
+                ->middleware('permission:enrollments.manage')
+                ->name('enrollments.cancel');
         });
 
     // Instructor Panel (Role: instructor)
@@ -90,6 +120,16 @@ Route::middleware('auth')->group(function () {
             Route::patch('/students/{studentProfile}', [InstructorStudentProfileController::class, 'update'])
                 ->middleware('permission:students.profile.update')
                 ->name('students.update');
+
+            Route::get('/enrollments', [InstructorEnrollmentController::class, 'index'])
+                ->middleware('permission:enrollments.view')
+                ->name('enrollments.index');
+            Route::post('/enrollments', [InstructorEnrollmentController::class, 'store'])
+                ->middleware('permission:enrollments.create')
+                ->name('enrollments.store');
+            Route::get('/enrollments/{enrollment}', [InstructorEnrollmentController::class, 'show'])
+                ->middleware('permission:enrollments.view')
+                ->name('enrollments.show');
         });
 
     // Student Portal (Role: student)
@@ -107,6 +147,13 @@ Route::middleware('auth')->group(function () {
             Route::patch('/profile', [StudentProfileController::class, 'update'])
                 ->middleware('permission:student.profile.self_update')
                 ->name('profile.update');
+
+            Route::get('/courses', [StudentEnrollmentController::class, 'index'])
+                ->middleware('permission:student.enrollments.self_view')
+                ->name('courses.index');
+            Route::get('/courses/{enrollment}', [StudentEnrollmentController::class, 'show'])
+                ->middleware('permission:student.enrollments.self_view')
+                ->name('courses.show');
         });
 });
 

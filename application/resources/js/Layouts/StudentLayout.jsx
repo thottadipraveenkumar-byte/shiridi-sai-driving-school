@@ -15,7 +15,7 @@ const STUDENT_NAV = [
         title: 'My Training',
         items: [
             { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, href: '/student/dashboard' },
-            { key: 'course', label: 'My Course & Validity', icon: GraduationCap, href: '#' },
+            { key: 'course', label: 'My Course & Validity', icon: GraduationCap, href: '/student/courses' },
             { key: 'schedule', label: 'Training Schedule', icon: Calendar, href: '#' },
             { key: 'learning', label: 'Learning Centre', icon: BookOpen, href: '#' },
         ],
