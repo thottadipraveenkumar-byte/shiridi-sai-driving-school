@@ -31,6 +31,10 @@ class RolePermissionSeeder extends Seeder
         }
 
         $permissions = [
+            // Reports
+            ['name' => 'reports.view', 'group' => 'reports', 'label' => 'View Reports'],
+            ['name' => 'reports.export', 'group' => 'reports', 'label' => 'Export Reports'],
+
             // Admin & Identity
             ['name' => 'admin.dashboard.view', 'group' => 'admin', 'label' => 'View Admin Dashboard'],
             ['name' => 'users.view', 'group' => 'identity', 'label' => 'View Users'],

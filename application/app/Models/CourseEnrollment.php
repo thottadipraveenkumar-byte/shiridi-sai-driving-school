@@ -79,4 +79,14 @@ class CourseEnrollment extends Model
     {
         return $this->hasMany(SessionAttendance::class);
     }
+
+    public function invoices(): HasMany
+    {
+        return $this->hasMany(Invoice::class)->latest('id');
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class)->orderByDesc('payment_date')->orderByDesc('id');
+    }
 }

@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\AuditLogController;
 use App\Http\Controllers\Admin\CourseController as AdminCourseController;
 use App\Http\Controllers\Admin\EnquiryController as AdminEnquiryController;
 use App\Http\Controllers\Admin\EnrollmentController as AdminEnrollmentController;
+use App\Http\Controllers\Admin\ReportController as AdminReportController;
 use App\Http\Controllers\Admin\LearningCentreController as AdminLearningCentreController;
 use App\Http\Controllers\Admin\NotificationDeliveryController as AdminNotificationDeliveryController;
 use App\Http\Controllers\Admin\PermissionController;
@@ -102,6 +103,10 @@ Route::middleware('auth')->group(function () {
                 ->middleware('permission:admin.dashboard.view')
                 ->name('dashboard');
 
+            // Reports
+            Route::get('/reports', [AdminReportController::class, 'index'])
+                ->middleware('permission:reports.view')
+                ->name('reports.index');
             Route::get('/users', [AdminUserController::class, 'index'])
                 ->middleware('permission:users.view')
                 ->name('users.index');
