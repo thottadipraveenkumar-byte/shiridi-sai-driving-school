@@ -905,18 +905,24 @@ class BackupAndRecoveryTest extends TestCase
 
     public function test_failed_copy_during_restore_preserves_overwritten_preexisting_files_and_cleans_new_files(): void
     {
-        // Deterministic subclass of BackupService controlling copy outcomes regardless of filesystem iteration order
+        // Deterministic subclass of BackupService: fail on the 3rd forward copy regardless of filesystem iteration order
         $service = new class extends BackupService
         {
             public bool $failRollbackCopy = false;
 
+            public int $forwardCopyCount = 0;
+
             protected function performFileCopy(string $source, string $destination): bool
             {
-                if (basename($source) === 'fail_trigger.txt') {
-                    return false;
-                }
                 if ($this->failRollbackCopy && str_ends_with($source, '.bak')) {
                     return false;
+                }
+
+                if (! str_ends_with($source, '.bak') && ! str_ends_with($destination, '.bak')) {
+                    $this->forwardCopyCount++;
+                    if ($this->forwardCopyCount === 3) {
+                        return false;
+                    }
                 }
 
                 return parent::performFileCopy($source, $destination);
@@ -955,6 +961,7 @@ class BackupAndRecoveryTest extends TestCase
         $this->assertDirectoryDoesNotExist($destDir.DIRECTORY_SEPARATOR.'deep');
 
         // Rollback failure must be surfaced explicitly rather than silently swallowed
+        $service->forwardCopyCount = 0;
         $service->failRollbackCopy = true;
         try {
             $copyMethod->invoke($service, $srcDir, $destDir);
