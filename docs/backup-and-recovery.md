@@ -11,8 +11,10 @@
 - `.env` (secrets must be stored separately in an encrypted password manager / vault, never inside general backup archives).
 
 ## 2. Storage Security & Mandatory Production Encryption
-- Local backup archives are stored in `storage/app/backups/` (outside `public_html` / `public/`), protected by `.htaccess` (`Require all denied` / `Deny from all`) and `.gitignore`.
+- Local backup archives must be stored outside `public_html` and `public/` (configure `BACKUP_STORAGE_PATH` outside `public_html` on shared hosting, e.g. `/home/<account>/backups/srishiridisai`). `BackupService` enforces canonical path and symlink checks to reject any storage path inside `public/` or `public_html`. Any `.htaccess` (`Require all denied` / `Deny from all`) inside the backup directory is defense-in-depth only, not primary protection.
 - **Mandatory in Production:** `BACKUP_REQUIRE_ENCRYPTION_IN_PRODUCTION=true` (default). In `APP_ENV=production`, `app:backup-run` **refuses to run** if `BACKUP_ENCRYPTION_KEY` is unset (only bypassable via an explicit CLI `--allow-unencrypted` flag, which logs a warning).
+- **Key Strength & Independence:** `BACKUP_ENCRYPTION_KEY` must provide **at least 32 cryptographically random bytes** (prefer `base64:...`, generated via `php -r "echo 'base64:'.base64_encode(random_bytes(32)).PHP_EOL;"`) and **must never reuse `APP_KEY`**. Weak keys, malformed Base64 values, and `APP_KEY` reuse are rejected. Note that automated length validation cannot prove randomness or entropy; keys must always be generated with a cryptographically secure random generator (`random_bytes` or `openssl rand`).
+- **Configuration Readiness Check:** Run `php artisan app:backup-run --check` to verify key strength, key independence, outside-web-root storage, and directory/parent writability without creating a backup or exposing secrets.
 - **Encryption Format (`SSSBK2`):** Streamed **XChaCha20-Poly1305** (`ext-sodium` `sodium_crypto_secretstream_xchacha20poly1305_*`) in 64 KB chunks (`*.tar.gz.enc`), authenticating every chunk and the final stream marker (`TAG_FINAL`) with constant O(1) memory (~64 KB) for large archives on Hostinger shared hosting.
 - **Backward Compatibility (`SSSBK1`):** Legacy M10.4 AES-256-GCM archives (`SSSBK1`) remain readable by `app:backup-verify` and `app:backup-restore`.
 - **Key Independence, Preservation & Rotation:**

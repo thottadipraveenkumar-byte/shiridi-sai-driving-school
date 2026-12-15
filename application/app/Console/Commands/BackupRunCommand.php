@@ -13,12 +13,34 @@ class BackupRunCommand extends Command
         {--only-db : Back up only the database}
         {--only-files : Back up only persistent application files}
         {--no-prune : Skip retention pruning after backup}
-        {--allow-unencrypted : Explicit override to allow unencrypted backup in production}';
+        {--allow-unencrypted : Explicit override to allow unencrypted backup in production}
+        {--check : Validate backup encryption and storage configuration without running a backup}';
 
     protected $description = 'Create a verified, timestamped database and application file backup.';
 
     public function handle(BackupService $backups, NotificationService $notifications): int
     {
+        if ($this->option('check')) {
+            $status = $backups->checkConfiguration();
+
+            $this->line('Encryption configured: '.($status['encryption_configured'] ? 'yes' : 'no'));
+            $this->line('Encryption valid: '.($status['encryption_valid'] ? 'yes' : 'no'));
+            $this->line('Storage path: '.$status['storage_path']);
+            $this->line('Storage outside web root: '.($status['storage_outside_web_root'] ? 'yes' : 'no'));
+            $this->line('Storage writable: '.($status['storage_writable'] ? 'yes' : 'no'));
+
+            foreach ($status['errors'] as $error) {
+                $this->error($error);
+            }
+
+            if ($status['ready']) {
+                $this->info('Backup configuration check passed.');
+
+                return self::SUCCESS;
+            }
+
+            return self::FAILURE;
+        }
         $includeDb = ! $this->option('only-files');
         $includeFiles = ! $this->option('only-db');
         $prune = ! $this->option('no-prune');

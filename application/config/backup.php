@@ -7,8 +7,9 @@ return [
     | Backup Storage Location
     |--------------------------------------------------------------------------
     |
-    | Stored outside public_html / public/ so backup archives are never
-    | web-accessible.
+    | Must resolve outside public_html / public/ so backup archives are never
+    | web-accessible. The .htaccess file written inside the backup directory is
+    | defense-in-depth only, not primary protection.
     |
     */
 
@@ -16,12 +17,12 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Backup Encryption (Optional AES-256-GCM)
+    | Backup Encryption (SSSBK2 XChaCha20-Poly1305)
     |--------------------------------------------------------------------------
     |
-    | Set a dedicated random 32+ character key (or base64:... key) in .env
-    | as BACKUP_ENCRYPTION_KEY to encrypt backup archives at rest.
-    | Never reuse APP_KEY unless explicitly intended.
+    | Set a dedicated key of at least 32 cryptographically random bytes in .env
+    | as BACKUP_ENCRYPTION_KEY (prefer base64:... from random_bytes(32)).
+    | Reusing APP_KEY as BACKUP_ENCRYPTION_KEY is strictly rejected.
     |
     */
 

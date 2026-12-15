@@ -43,6 +43,10 @@ class BackupService
             throw new RuntimeException('BACKUP_ENCRYPTION_KEY is required in production. Refusing to create an unencrypted backup.');
         }
 
+        if ($encrypted) {
+            $this->validateEncryptionKey((string) $encryptionKey);
+        }
+
         $backupDir = $this->ensureBackupDirectory();
         $now = CarbonImmutable::now('Asia/Kolkata');
         $backupId = sprintf('backup-%s-%s', $now->format('Ymd-His'), Str::lower(Str::random(4)));
@@ -342,19 +346,260 @@ class BackupService
         return $pruned;
     }
 
-    private function ensureBackupDirectory(): string
+    public function checkConfiguration(): array
     {
-        $dir = (string) config('backup.storage_path', storage_path('app/backups'));
-        if (! is_dir($dir) && ! @mkdir($dir, 0750, true) && ! is_dir($dir)) {
-            throw new RuntimeException("Unable to create backup directory: {$dir}");
+        $errors = [];
+
+        $rawKey = config('backup.encryption_key');
+        $encryptionConfigured = is_string($rawKey) && trim($rawKey) !== '';
+        $encryptionRequired = app()->environment('production')
+            && (bool) config('backup.require_encryption_in_production', true);
+        $encryptionValid = false;
+
+        if (! $encryptionConfigured) {
+            if ($encryptionRequired) {
+                $errors[] = 'BACKUP_ENCRYPTION_KEY is required in production.';
+            }
+        } else {
+            try {
+                $this->validateEncryptionKey((string) $rawKey);
+                $encryptionValid = true;
+            } catch (\Throwable $e) {
+                $errors[] = $e->getMessage();
+            }
         }
 
+        $configuredPath = trim((string) config('backup.storage_path', storage_path('app/backups')));
+        $canonicalPath = $configuredPath !== '' ? $this->resolveCanonicalPath($configuredPath) : '';
+        $storageOutsideWebRoot = false;
+        $storageExists = false;
+        $storageWritable = false;
+
+        if ($canonicalPath === '') {
+            $errors[] = 'BACKUP_STORAGE_PATH is empty.';
+        } else {
+            $storageOutsideWebRoot = ! $this->isInsideWebRoot($canonicalPath);
+            if (! $storageOutsideWebRoot) {
+                $errors[] = "Backup storage path must resolve outside public_html and public/: {$canonicalPath}";
+            }
+
+            $storageExists = is_dir($canonicalPath);
+            if ($storageExists) {
+                $storageWritable = is_writable($canonicalPath);
+                if (! $storageWritable) {
+                    $errors[] = "Backup storage directory is not writable: {$canonicalPath}";
+                }
+            } else {
+                $nearestParent = $this->findNearestExistingParent($canonicalPath);
+                $storageWritable = $nearestParent !== null && is_dir($nearestParent) && is_writable($nearestParent);
+                if (! $storageWritable) {
+                    $errors[] = 'Nearest existing parent directory for backup storage is not writable.';
+                }
+            }
+        }
+
+        return [
+            'ready' => $errors === [],
+            'encryption_configured' => $encryptionConfigured,
+            'encryption_required' => $encryptionRequired,
+            'encryption_valid' => $encryptionValid,
+            'storage_path' => $canonicalPath,
+            'storage_outside_web_root' => $storageOutsideWebRoot,
+            'storage_exists' => $storageExists,
+            'storage_writable' => $storageWritable,
+            'errors' => $errors,
+        ];
+    }
+
+    private function ensureBackupDirectory(): string
+    {
+        $configured = trim((string) config('backup.storage_path', storage_path('app/backups')));
+        if ($configured === '') {
+            throw new RuntimeException('Backup storage path is not configured.');
+        }
+
+        $dir = $this->resolveCanonicalPath($configured);
+        if ($this->isInsideWebRoot($dir)) {
+            throw new RuntimeException("Backup storage path must be outside public_html and public/: {$dir}");
+        }
+
+        if (is_dir($dir)) {
+            if (! is_writable($dir)) {
+                throw new RuntimeException("Backup directory is not writable: {$dir}");
+            }
+        } else {
+            $nearestParent = $this->findNearestExistingParent($dir);
+            if ($nearestParent === null || ! is_dir($nearestParent) || ! is_writable($nearestParent)) {
+                throw new RuntimeException("Nearest existing parent of backup directory is not writable: {$dir}");
+            }
+
+            if (! @mkdir($dir, 0750, true) && ! is_dir($dir)) {
+                throw new RuntimeException("Unable to create backup directory: {$dir}");
+            }
+
+            if (! is_writable($dir)) {
+                throw new RuntimeException("Created backup directory is not writable: {$dir}");
+            }
+        }
+
+        // Defense-in-depth only; primary protection is storing backups outside public_html / public/.
         $htaccess = $dir.DIRECTORY_SEPARATOR.'.htaccess';
         if (! file_exists($htaccess)) {
             @file_put_contents($htaccess, "<IfModule mod_authz_core.c>\n    Require all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\n    Order allow,deny\n    Deny from all\n</IfModule>\n");
         }
 
         return $dir;
+    }
+
+    private function validateEncryptionKey(string $rawKey): void
+    {
+        $trimmed = trim($rawKey);
+        if ($trimmed === '') {
+            throw new RuntimeException('BACKUP_ENCRYPTION_KEY cannot be empty.');
+        }
+
+        if (str_starts_with($trimmed, 'base64:')) {
+            $decoded = base64_decode(substr($trimmed, 7), true);
+            if ($decoded === false || strlen($decoded) < 32) {
+                throw new RuntimeException('BACKUP_ENCRYPTION_KEY base64 value must decode to at least 32 cryptographically random bytes.');
+            }
+        } elseif (strlen($trimmed) < 32) {
+            throw new RuntimeException('BACKUP_ENCRYPTION_KEY must be at least 32 bytes (prefer base64-encoded random bytes).');
+        }
+
+        $appKey = trim((string) config('app.key', ''));
+        if ($appKey !== '') {
+            $derivedApp = $this->deriveEncryptionKey($appKey);
+            $derivedBackup = $this->deriveEncryptionKey($trimmed);
+            try {
+                if (hash_equals($appKey, $trimmed) || hash_equals($derivedApp, $derivedBackup)) {
+                    throw new RuntimeException('BACKUP_ENCRYPTION_KEY must not reuse APP_KEY.');
+                }
+            } finally {
+                if (function_exists('sodium_memzero')) {
+                    sodium_memzero($derivedApp);
+                    sodium_memzero($derivedBackup);
+                }
+            }
+        }
+    }
+
+    private function resolveCanonicalPath(string $path): string
+    {
+        $trimmed = trim($path);
+        if ($trimmed === '') {
+            return '';
+        }
+
+        $normalized = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $trimmed);
+
+        // Anchor relative paths to the current working directory (matching realpath() semantics)
+        $isAbsolute = str_starts_with($normalized, DIRECTORY_SEPARATOR)
+            || preg_match('/^[A-Za-z]:'.preg_quote(DIRECTORY_SEPARATOR, '/').'/', $normalized) === 1;
+        if (! $isAbsolute) {
+            $cwd = getcwd();
+            if ($cwd !== false && $cwd !== '') {
+                $normalized = rtrim($cwd, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.$normalized;
+            }
+        }
+
+        // Normalize '.' and '..' segments left-to-right before resolving symlinks
+        $prefix = '';
+        $remainder = $normalized;
+        if (preg_match('/^([A-Za-z]:'.preg_quote(DIRECTORY_SEPARATOR, '/').'|'.preg_quote(DIRECTORY_SEPARATOR, '/').'{1,2})(.*)$/', $normalized, $matches) === 1) {
+            $prefix = $matches[1];
+            $remainder = $matches[2];
+        }
+
+        $segments = explode(DIRECTORY_SEPARATOR, $remainder);
+        $cleanSegments = [];
+        foreach ($segments as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+            if ($segment === '..') {
+                array_pop($cleanSegments);
+                continue;
+            }
+            $cleanSegments[] = $segment;
+        }
+
+        $cleanPath = $prefix.implode(DIRECTORY_SEPARATOR, $cleanSegments);
+
+        $real = @realpath($cleanPath);
+        if ($real !== false) {
+            return $real;
+        }
+
+        // Walk up to nearest existing ancestor so symlinked parent directories are resolved canonically
+        $tail = [];
+        $cursor = $cleanPath;
+
+        while (true) {
+            $parent = dirname($cursor);
+            if ($parent === $cursor) {
+                break;
+            }
+
+            $base = basename($cursor);
+            if ($base !== '' && $base !== '.') {
+                array_unshift($tail, $base);
+            }
+
+            $parentReal = @realpath($parent);
+            if ($parentReal !== false) {
+                return empty($tail)
+                    ? $parentReal
+                    : rtrim($parentReal, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.implode(DIRECTORY_SEPARATOR, $tail);
+            }
+
+            $cursor = $parent;
+        }
+
+        return $cleanPath;
+    }
+
+    private function findNearestExistingParent(string $path): ?string
+    {
+        $cursor = $path;
+        while (true) {
+            $parent = dirname($cursor);
+            if ($parent === $cursor) {
+                return @realpath($cursor) ?: null;
+            }
+
+            if (file_exists($parent)) {
+                return @realpath($parent) ?: $parent;
+            }
+
+            $cursor = $parent;
+        }
+    }
+
+    private function isInsideWebRoot(string $canonicalPath): bool
+    {
+        $normPath = rtrim(str_replace('\\', '/', $canonicalPath), '/');
+        if (PHP_OS_FAMILY === 'Windows') {
+            $normPath = strtolower($normPath);
+        }
+
+        if (preg_match('#(^|/)public_html(/|$)#i', $normPath) === 1) {
+            return true;
+        }
+
+        $publicPath = $this->resolveCanonicalPath(public_path());
+        if ($publicPath !== '') {
+            $normPublic = rtrim(str_replace('\\', '/', $publicPath), '/');
+            if (PHP_OS_FAMILY === 'Windows') {
+                $normPublic = strtolower($normPublic);
+            }
+
+            if ($normPath === $normPublic || str_starts_with($normPath, $normPublic.'/')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function dumpDatabase(string $sqlPath): array

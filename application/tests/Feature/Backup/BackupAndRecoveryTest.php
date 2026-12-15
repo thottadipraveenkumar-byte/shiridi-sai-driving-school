@@ -204,7 +204,7 @@ class BackupAndRecoveryTest extends TestCase
 
     public function test_legacy_sssbk1_encrypted_backup_remains_recoverable(): void
     {
-        $keyRaw = 'm104-legacy-v1-key-32chars!';
+        $keyRaw = 'm104-legacy-v1-key-must-be-32char';
         Config::set('backup.encryption_key', $keyRaw);
 
         // Build a valid SSSBK2 backup first, then re-wrap its inner tar.gz in legacy SSSBK1 format
@@ -322,7 +322,7 @@ class BackupAndRecoveryTest extends TestCase
         $restoreDb = 'sri_shiridi_sai_restore_test';
         $this->assertNotSame($sourceDb, $restoreDb);
 
-        Config::set('backup.encryption_key', 'm104-mysql-restore-key-32chars!');
+        Config::set('backup.encryption_key', 'base64:'.base64_encode(random_bytes(32)));
         $student = User::factory()->create(['email' => 'mysql-restore@srishiridisai.test']);
         $student->assignRole(Role::Student);
 
@@ -455,6 +455,185 @@ class BackupAndRecoveryTest extends TestCase
         $this->assertStringContainsString('app:backup-run', Artisan::output());
     }
 
+    public function test_backup_rejects_weak_encryption_key_and_app_key_reuse(): void
+    {
+        $service = app(BackupService::class);
+
+        // Short raw key (< 32 bytes)
+        Config::set('backup.encryption_key', 'short-key');
+        try {
+            $service->run(includeDb: true, includeFiles: false, prune: false);
+            $this->fail('Expected weak raw encryption key to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('at least 32 bytes', $e->getMessage());
+        }
+
+        // Short base64 key (< 32 decoded bytes)
+        Config::set('backup.encryption_key', 'base64:'.base64_encode('too-short'));
+        try {
+            $service->run(includeDb: true, includeFiles: false, prune: false);
+            $this->fail('Expected short base64 encryption key to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('at least 32 cryptographically random bytes', $e->getMessage());
+        }
+
+        // Malformed base64 key
+        Config::set('backup.encryption_key', 'base64:not!valid!base64===');
+        try {
+            $service->run(includeDb: true, includeFiles: false, prune: false);
+            $this->fail('Expected malformed base64 encryption key to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('at least 32 cryptographically random bytes', $e->getMessage());
+        }
+
+        // APP_KEY reuse (identical string)
+        $appKey = 'base64:'.base64_encode(random_bytes(32));
+        Config::set('app.key', $appKey);
+        Config::set('backup.encryption_key', $appKey);
+        try {
+            $service->run(includeDb: true, includeFiles: false, prune: false);
+            $this->fail('Expected APP_KEY reuse to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('must not reuse APP_KEY', $e->getMessage());
+        }
+
+        // Equivalent APP_KEY and BACKUP_ENCRYPTION_KEY material (different strings, identical derived 32-byte key)
+        $rawAppKey = 'app-key-raw-secret-material-32bytes!';
+        $equivalentBackupKey = 'base64:'.base64_encode(hash('sha256', $rawAppKey, true));
+        Config::set('app.key', $rawAppKey);
+        Config::set('backup.encryption_key', $equivalentBackupKey);
+        try {
+            $service->run(includeDb: true, includeFiles: false, prune: false);
+            $this->fail('Expected equivalent APP_KEY material to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('must not reuse APP_KEY', $e->getMessage());
+        }
+
+        // Valid independent 32-byte base64 key succeeds with SSSBK2
+        $validKey = 'base64:'.base64_encode(random_bytes(32));
+        Config::set('backup.encryption_key', $validKey);
+        $manifest = $service->run(includeDb: true, includeFiles: false, prune: false);
+
+        $this->assertTrue($manifest['encrypted']);
+        $this->assertSame('SSSBK2', $manifest['encryption_format']);
+        $this->assertSame(0, Artisan::call('app:backup-verify', ['backup' => $manifest['backup_id']]));
+    }
+
+    public function test_backup_refuses_storage_path_inside_public_path_or_public_html(): void
+    {
+        $service = app(BackupService::class);
+
+        $publicSubdir = public_path('backups-test-blocked');
+        Config::set('backup.storage_path', $publicSubdir);
+        try {
+            $service->run(includeDb: true, includeFiles: false, prune: false);
+            $this->fail('Expected public_path() backup storage to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('outside public_html and public/', $e->getMessage());
+        }
+
+        $publicHtmlPath = $this->tempBackupDir.DIRECTORY_SEPARATOR.'public_html'.DIRECTORY_SEPARATOR.'backups';
+        Config::set('backup.storage_path', $publicHtmlPath);
+        try {
+            $service->run(includeDb: true, includeFiles: false, prune: false);
+            $this->fail('Expected public_html backup storage to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('outside public_html and public/', $e->getMessage());
+        }
+
+        // Canonical traversal check: even with '..' segments after non-existent dirs, resolves inside public_path()
+        Config::set('backup.storage_path', public_path('nonexistent1/nonexistent2/../../backups-traversal'));
+        $check = $service->checkConfiguration();
+        $this->assertFalse($check['storage_outside_web_root']);
+        $this->assertFalse($check['ready']);
+
+        // Left-to-right '..' traversal into public_html from nested non-existent directory
+        Config::set('backup.storage_path', $this->tempBackupDir.DIRECTORY_SEPARATOR.'public_html'.DIRECTORY_SEPARATOR.'a'.DIRECTORY_SEPARATOR.'b'.DIRECTORY_SEPARATOR.'..'.DIRECTORY_SEPARATOR.'..'.DIRECTORY_SEPARATOR.'backups');
+        $publicHtmlCheck = $service->checkConfiguration();
+        $this->assertFalse($publicHtmlCheck['storage_outside_web_root']);
+        $this->assertFalse($publicHtmlCheck['ready']);
+    }
+
+    public function test_backup_rejects_symlinks_pointing_into_public_html_and_public_directory(): void
+    {
+        $service = app(BackupService::class);
+
+        @mkdir($this->tempBackupDir, 0750, true);
+        $publicHtmlTarget = $this->tempBackupDir.DIRECTORY_SEPARATOR.'public_html';
+        @mkdir($publicHtmlTarget, 0750, true);
+
+        $symlinkToPublicHtml = $this->tempBackupDir.DIRECTORY_SEPARATOR.'link_to_public_html';
+        $symlinkToPublicDir = $this->tempBackupDir.DIRECTORY_SEPARATOR.'link_to_laravel_public';
+
+        if (! @symlink($publicHtmlTarget, $symlinkToPublicHtml) || ! @symlink(public_path(), $symlinkToPublicDir)) {
+            $this->markTestSkipped('Filesystem/OS permissions do not allow creating symlinks in this environment.');
+        }
+
+        // Symlink pointing into public_html (with nested non-existent directory)
+        Config::set('backup.storage_path', $symlinkToPublicHtml.DIRECTORY_SEPARATOR.'nested-backups');
+        $checkHtml = $service->checkConfiguration();
+        $this->assertFalse($checkHtml['storage_outside_web_root']);
+        $this->assertFalse($checkHtml['ready']);
+
+        try {
+            $service->run(includeDb: true, includeFiles: false, prune: false);
+            $this->fail('Expected symlink into public_html to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('outside public_html and public/', $e->getMessage());
+        }
+
+        // Symlink pointing into Laravel's public/ directory
+        Config::set('backup.storage_path', $symlinkToPublicDir.DIRECTORY_SEPARATOR.'nested-backups');
+        $checkPublic = $service->checkConfiguration();
+        $this->assertFalse($checkPublic['storage_outside_web_root']);
+        $this->assertFalse($checkPublic['ready']);
+
+        try {
+            $service->run(includeDb: true, includeFiles: false, prune: false);
+            $this->fail('Expected symlink into Laravel public/ to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('outside public_html and public/', $e->getMessage());
+        }
+    }
+
+    public function test_backup_check_command_validates_nearest_parent_and_never_exposes_secrets(): void
+    {
+        $appKey = 'base64:'.base64_encode(random_bytes(32));
+        $backupKey = 'base64:'.base64_encode(random_bytes(32));
+
+        @mkdir($this->tempBackupDir, 0750, true);
+        $nonExistentNested = $this->tempBackupDir.DIRECTORY_SEPARATOR.'nested'.DIRECTORY_SEPARATOR.'backups';
+
+        Config::set('app.key', $appKey);
+        Config::set('backup.encryption_key', $backupKey);
+        Config::set('backup.storage_path', $nonExistentNested);
+
+        $exit = Artisan::call('app:backup-run', ['--check' => true]);
+        $output = Artisan::output();
+
+        $this->assertSame(0, $exit);
+        $this->assertDirectoryDoesNotExist($nonExistentNested);
+        $this->assertStringContainsString('Encryption valid: yes', $output);
+        $this->assertStringContainsString('Storage outside web root: yes', $output);
+        $this->assertStringContainsString('Storage writable: yes', $output);
+        $this->assertStringNotContainsString($backupKey, $output);
+        $this->assertStringNotContainsString($appKey, $output);
+
+        // Production environment without key fails check
+        $originalEnv = $this->app['env'];
+        $this->app['env'] = 'production';
+        try {
+            Config::set('backup.encryption_key', null);
+            Config::set('backup.require_encryption_in_production', true);
+
+            $failExit = Artisan::call('app:backup-run', ['--check' => true]);
+            $this->assertSame(1, $failExit);
+            $this->assertStringContainsString('BACKUP_ENCRYPTION_KEY is required in production', Artisan::output());
+        } finally {
+            $this->app['env'] = $originalEnv;
+        }
+    }
+
     private function deleteDir(string $dir): void
     {
         if (! is_dir($dir)) {
@@ -466,7 +645,11 @@ class BackupAndRecoveryTest extends TestCase
                 continue;
             }
             $path = $dir.DIRECTORY_SEPARATOR.$item;
-            if (is_dir($path)) {
+            if (is_link($path)) {
+                if (! @unlink($path)) {
+                    @rmdir($path);
+                }
+            } elseif (is_dir($path)) {
                 $this->deleteDir($path);
             } else {
                 @unlink($path);

@@ -1,0 +1,40 @@
+name: Batch 1 Backup & Symlink Verification (Temporary)
+
+on:
+  push:
+    branches:
+      - ci-batch1-backup-symlink-test
+  workflow_dispatch:
+
+jobs:
+  backup-tests:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: application
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: sodium, pdo_sqlite, mbstring, openssl, phar, zlib
+          coverage: none
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Prepare test environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate --force
+
+      - name: Run BackupAndRecoveryTest suite
+        run: php artisan test --filter=BackupAndRecoveryTest
+
+      - name: Run symlink regression test explicitly
+        run: php artisan test --filter=test_backup_rejects_symlinks_pointing_into_public_html_and_public_directory
