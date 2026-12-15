@@ -905,12 +905,38 @@ class BackupAndRecoveryTest extends TestCase
 
     public function test_failed_copy_during_restore_preserves_overwritten_preexisting_files_and_cleans_new_files(): void
     {
-        // Deterministic subclass of BackupService: fail on the 3rd forward copy regardless of filesystem iteration order
-        $service = new class extends BackupService
+        $srcDir = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'src';
+        $destDir = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'dest';
+        @mkdir($srcDir.DIRECTORY_SEPARATOR.'02_deep'.DIRECTORY_SEPARATOR.'nested'.DIRECTORY_SEPARATOR.'sub', 0750, true);
+        @mkdir($destDir, 0750, true);
+
+        file_put_contents($srcDir.DIRECTORY_SEPARATOR.'01_existing.txt', 'overwritten-content');
+        file_put_contents($srcDir.DIRECTORY_SEPARATOR.'02_deep'.DIRECTORY_SEPARATOR.'nested'.DIRECTORY_SEPARATOR.'sub'.DIRECTORY_SEPARATOR.'new_file.txt', 'brand-new');
+        file_put_contents($srcDir.DIRECTORY_SEPARATOR.'03_fail_trigger.txt', 'trigger-failure');
+
+        $destExisting = $destDir.DIRECTORY_SEPARATOR.'01_existing.txt';
+        $destNew = $destDir.DIRECTORY_SEPARATOR.'02_deep'.DIRECTORY_SEPARATOR.'nested'.DIRECTORY_SEPARATOR.'sub'.DIRECTORY_SEPARATOR.'new_file.txt';
+        file_put_contents($destExisting, 'original-content');
+        $origMtime = time() - 3600;
+        @chmod($destExisting, 0640);
+        @touch($destExisting, $origMtime);
+        clearstatcache(true, $destExisting);
+        $expectedPerms = fileperms($destExisting) & 0777;
+
+        // copyDirectory() sorts entries lexicographically, guaranteeing exact sequence:
+        // 1. 01_existing.txt overwritten, 2. 02_deep/.../new_file.txt created, 3. 03_fail_trigger.txt fails.
+        $service = new class($destExisting, $destNew) extends BackupService
         {
             public bool $failRollbackCopy = false;
 
-            public int $forwardCopyCount = 0;
+            public bool $existingOverwrittenBeforeFail = false;
+
+            public bool $newFileCreatedBeforeFail = false;
+
+            public function __construct(
+                private readonly string $destExistingPath,
+                private readonly string $destNewPath,
+            ) {}
 
             protected function performFileCopy(string $source, string $destination): bool
             {
@@ -918,11 +944,12 @@ class BackupAndRecoveryTest extends TestCase
                     return false;
                 }
 
-                if (! str_ends_with($source, '.bak') && ! str_ends_with($destination, '.bak')) {
-                    $this->forwardCopyCount++;
-                    if ($this->forwardCopyCount === 3) {
-                        return false;
-                    }
+                if (basename($source) === '03_fail_trigger.txt') {
+                    $this->existingOverwrittenBeforeFail = is_file($this->destExistingPath)
+                        && file_get_contents($this->destExistingPath) === 'overwritten-content';
+                    $this->newFileCreatedBeforeFail = is_file($this->destNewPath);
+
+                    return false;
                 }
 
                 return parent::performFileCopy($source, $destination);
@@ -932,36 +959,33 @@ class BackupAndRecoveryTest extends TestCase
         $copyMethod = new \ReflectionMethod(BackupService::class, 'copyDirectory');
         $copyMethod->setAccessible(true);
 
-        $srcDir = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'src';
-        $destDir = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'dest';
-        @mkdir($srcDir.DIRECTORY_SEPARATOR.'deep'.DIRECTORY_SEPARATOR.'nested'.DIRECTORY_SEPARATOR.'sub', 0750, true);
-        @mkdir($destDir, 0750, true);
-
-        file_put_contents($srcDir.DIRECTORY_SEPARATOR.'existing.txt', 'overwritten-content');
-        file_put_contents($srcDir.DIRECTORY_SEPARATOR.'deep'.DIRECTORY_SEPARATOR.'nested'.DIRECTORY_SEPARATOR.'sub'.DIRECTORY_SEPARATOR.'new_file.txt', 'brand-new');
-        file_put_contents($srcDir.DIRECTORY_SEPARATOR.'fail_trigger.txt', 'trigger-failure');
-
-        file_put_contents($destDir.DIRECTORY_SEPARATOR.'existing.txt', 'original-content');
-
         try {
             $copyMethod->invoke($service, $srcDir, $destDir);
-            $this->fail('Expected copyDirectory failure on fail_trigger.txt.');
+            $this->fail('Expected copyDirectory failure on 03_fail_trigger.txt.');
         } catch (RuntimeException $e) {
             $this->assertStringContainsString('Failed copying restored file', $e->getMessage());
         }
 
-        // Pre-existing file MUST NOT be deleted and MUST retain its original content
-        $this->assertFileExists($destDir.DIRECTORY_SEPARATOR.'existing.txt');
-        $this->assertSame('original-content', file_get_contents($destDir.DIRECTORY_SEPARATOR.'existing.txt'));
+        // Confirm the overwrite and new file creation actually happened before failure
+        $this->assertTrue($service->existingOverwrittenBeforeFail, 'Expected 01_existing.txt to be overwritten before failure.');
+        $this->assertTrue($service->newFileCreatedBeforeFail, 'Expected new_file.txt to be created before failure.');
+
+        // Pre-existing file MUST NOT be deleted and MUST retain its original content and metadata
+        $this->assertFileExists($destExisting);
+        $this->assertSame('original-content', file_get_contents($destExisting));
+        clearstatcache(true, $destExisting);
+        $this->assertSame($origMtime, filemtime($destExisting));
+        if (PHP_OS_FAMILY !== 'Windows') {
+            $this->assertSame($expectedPerms, fileperms($destExisting) & 0777);
+        }
 
         // Newly created file and ALL recursively created parent directories MUST be rolled back
-        $this->assertFileDoesNotExist($destDir.DIRECTORY_SEPARATOR.'deep'.DIRECTORY_SEPARATOR.'nested'.DIRECTORY_SEPARATOR.'sub'.DIRECTORY_SEPARATOR.'new_file.txt');
-        $this->assertDirectoryDoesNotExist($destDir.DIRECTORY_SEPARATOR.'deep'.DIRECTORY_SEPARATOR.'nested'.DIRECTORY_SEPARATOR.'sub');
-        $this->assertDirectoryDoesNotExist($destDir.DIRECTORY_SEPARATOR.'deep'.DIRECTORY_SEPARATOR.'nested');
-        $this->assertDirectoryDoesNotExist($destDir.DIRECTORY_SEPARATOR.'deep');
+        $this->assertFileDoesNotExist($destNew);
+        $this->assertDirectoryDoesNotExist($destDir.DIRECTORY_SEPARATOR.'02_deep'.DIRECTORY_SEPARATOR.'nested'.DIRECTORY_SEPARATOR.'sub');
+        $this->assertDirectoryDoesNotExist($destDir.DIRECTORY_SEPARATOR.'02_deep'.DIRECTORY_SEPARATOR.'nested');
+        $this->assertDirectoryDoesNotExist($destDir.DIRECTORY_SEPARATOR.'02_deep');
 
         // Rollback failure must be surfaced explicitly rather than silently swallowed
-        $service->forwardCopyCount = 0;
         $service->failRollbackCopy = true;
         try {
             $copyMethod->invoke($service, $srcDir, $destDir);
@@ -1132,6 +1156,89 @@ class BackupAndRecoveryTest extends TestCase
         } catch (\PDOException $e) {
             $this->assertStringContainsString('COMMIT failed on server', $e->getMessage());
         }
+
+        // 5. Silent PDO mode: exec() returning false on START TRANSACTION must fail
+        $snapshotFalsePdo = new class extends \PDO
+        {
+            public function __construct() {}
+
+            public function exec(string $statement): int|false
+            {
+                if (str_contains($statement, 'CONSISTENT SNAPSHOT')) {
+                    return false;
+                }
+
+                return 0;
+            }
+        };
+
+        try {
+            $dumpMethod->invoke($service, $snapshotFalsePdo, $this->tempRestoreDir.DIRECTORY_SEPARATOR.'snap_false.sql');
+            $this->fail('Expected exec() returning false on consistent snapshot to fail.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('consistent MySQL snapshot', $e->getMessage());
+        }
+
+        // 6. Silent PDO mode: exec('ROLLBACK') returning false must be surfaced
+        $rollbackFalsePdo = new class extends \PDO
+        {
+            public function __construct() {}
+
+            public function exec(string $statement): int|false
+            {
+                if ($statement === 'ROLLBACK') {
+                    return false;
+                }
+
+                return 0;
+            }
+
+            public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): \PDOStatement|false
+            {
+                throw new \PDOException('Query error before false rollback');
+            }
+        };
+
+        try {
+            $dumpMethod->invoke($service, $rollbackFalsePdo, $this->tempRestoreDir.DIRECTORY_SEPARATOR.'rb_false.sql');
+            $this->fail('Expected exec(ROLLBACK) returning false to be surfaced.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Query error before false rollback', $e->getMessage());
+            $this->assertStringContainsString('ROLLBACK returned false', $e->getMessage());
+        }
+
+        // 7. Silent PDO mode: exec('COMMIT') returning false must fail the backup
+        $commitFalsePdo = new class extends \PDO
+        {
+            public function __construct() {}
+
+            public function exec(string $statement): int|false
+            {
+                if ($statement === 'COMMIT') {
+                    return false;
+                }
+
+                return 0;
+            }
+
+            public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): \PDOStatement|false
+            {
+                return new class extends \PDOStatement
+                {
+                    public function fetchAll(int $mode = \PDO::FETCH_DEFAULT, mixed ...$args): array
+                    {
+                        return [];
+                    }
+                };
+            }
+        };
+
+        try {
+            $dumpMethod->invoke($service, $commitFalsePdo, $this->tempRestoreDir.DIRECTORY_SEPARATOR.'commit_false.sql');
+            $this->fail('Expected exec(COMMIT) returning false to fail the backup.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('COMMIT returned false', $e->getMessage());
+        }
     }
 
     public function test_sql_parser_handles_mysqldump_delimiters_triggers_routines_and_comments(): void
@@ -1262,6 +1369,19 @@ SQL;
         } catch (RuntimeException $e) {
             $this->assertStringContainsString('Corrupted gzip archive', $e->getMessage());
             $this->assertFileDoesNotExist($outCrc);
+        }
+
+        // 3. Trailing bytes appended in the same input chunk after ZLIB_STREAM_END
+        $trailingGz = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'trailing_same_chunk.tar.gz';
+        file_put_contents($trailingGz, $rawGz.'TRAILING_BYTES_IN_SAME_CHUNK');
+        $outTrailing = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'out_trailing.tar';
+
+        try {
+            $decompressMethod->invoke($service, $trailingGz, $outTrailing);
+            $this->fail('Expected trailing bytes after gzip stream end to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('unexpected trailing data', $e->getMessage());
+            $this->assertFileDoesNotExist($outTrailing);
         }
     }
 

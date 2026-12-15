@@ -773,8 +773,12 @@ class BackupService
 
         try {
             try {
-                $pdo->exec('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
-                $pdo->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT');
+                if ($pdo->exec('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ') === false) {
+                    throw new RuntimeException('Failed to set REPEATABLE READ isolation level.');
+                }
+                if ($pdo->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT') === false) {
+                    throw new RuntimeException('START TRANSACTION WITH CONSISTENT SNAPSHOT returned false.');
+                }
                 $inConsistentSnapshot = true;
             } catch (\Throwable $e) {
                 throw new RuntimeException('Unable to establish consistent MySQL snapshot for PDO backup: '.$e->getMessage(), 0, $e);
@@ -830,14 +834,18 @@ class BackupService
             }
 
             $this->writeChecked($handle, "SET FOREIGN_KEY_CHECKS=1;\n");
-            $pdo->exec('COMMIT');
+            if ($pdo->exec('COMMIT') === false) {
+                throw new RuntimeException('MySQL PDO backup COMMIT returned false.');
+            }
             $inConsistentSnapshot = false;
 
             return count($tables);
         } catch (\Throwable $e) {
             if ($inConsistentSnapshot) {
                 try {
-                    $pdo->exec('ROLLBACK');
+                    if ($pdo->exec('ROLLBACK') === false) {
+                        throw new RuntimeException('ROLLBACK returned false.');
+                    }
                 } catch (\Throwable $rollbackException) {
                     Log::error('MySQL PDO backup rollback failed after dump error.', [
                         'original_error' => Str::limit($e->getMessage(), 200),
@@ -1654,6 +1662,7 @@ class BackupService
 
         try {
             $streamEnded = false;
+            $totalInputBytes = 0;
 
             while (! feof($in)) {
                 $chunk = fread($in, self::STREAM_CHUNK_SIZE);
@@ -1668,6 +1677,8 @@ class BackupService
                     throw new RuntimeException('Corrupted gzip archive: unexpected trailing data after stream end.');
                 }
 
+                $totalInputBytes += strlen($chunk);
+
                 $inflated = @inflate_add($inflate, $chunk, ZLIB_NO_FLUSH);
                 if ($inflated === false) {
                     throw new RuntimeException('Corrupted gzip archive: decompression or CRC32 check failed.');
@@ -1678,11 +1689,18 @@ class BackupService
 
                 if (inflate_get_status($inflate) === ZLIB_STREAM_END) {
                     $streamEnded = true;
+                    if (inflate_get_read_len($inflate) !== $totalInputBytes) {
+                        throw new RuntimeException('Corrupted gzip archive: unexpected trailing data after stream end.');
+                    }
                 }
             }
 
             if (! $streamEnded) {
                 throw new RuntimeException('Truncated or incomplete gzip backup stream.');
+            }
+
+            if (inflate_get_read_len($inflate) !== $totalInputBytes) {
+                throw new RuntimeException('Corrupted gzip archive: input length mismatch with gzip stream.');
             }
         } catch (\Throwable $e) {
             fclose($in);
@@ -1810,9 +1828,17 @@ class BackupService
                 RecursiveIteratorIterator::SELF_FIRST
             );
 
+            $entries = [];
             foreach ($iterator as $item) {
-                $subPath = $iterator->getSubPathname();
-                $target = $destination.DIRECTORY_SEPARATOR.$subPath;
+                $entries[] = [
+                    'subPath' => str_replace('\\', '/', $iterator->getSubPathname()),
+                    'item' => $item,
+                ];
+            }
+            usort($entries, static fn (array $a, array $b): int => strcmp($a['subPath'], $b['subPath']));
+
+            foreach ($entries as ['subPath' => $subPath, 'item' => $item]) {
+                $target = $destination.DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $subPath);
 
                 $this->assertNoSymlinksInExistingPath($target);
                 $canonicalTarget = $this->resolveCanonicalPath($target);
