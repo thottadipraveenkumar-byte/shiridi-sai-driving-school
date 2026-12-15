@@ -36,5 +36,5 @@ jobs:
       - name: Run BackupAndRecoveryTest suite
         run: php artisan test --filter=BackupAndRecoveryTest
 
-      - name: Run symlink regression test explicitly
-        run: php artisan test --filter=test_backup_rejects_symlinks_pointing_into_public_html_and_public_directory
+      - name: Run symlink regression test explicitly (fail if skipped)
+        run: ./vendor/bin/phpunit --fail-on-skipped --filter=test_backup_rejects_symlinks_pointing_into_public_html_and_public_directory
