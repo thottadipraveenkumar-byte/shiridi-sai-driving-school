@@ -2,8 +2,8 @@
 
 ## 1. Scope: What Is Backed Up vs Excluded
 ### Included
-- **MySQL/MariaDB Database:** Full logical SQL dump (`SET NAMES utf8mb4`, `DROP TABLE`, `CREATE TABLE`, `INSERT` rows) via `mysqldump --single-transaction --routines --triggers` (with `--defaults-extra-file` `0600` so credentials never appear on the CLI) or automatic pure-PHP PDO fallback when `mysqldump`/`proc_open` is unavailable on shared hosting.
-- **Persistent Application Files:** `storage/app/private/` (issued PDFs, certificates, invoices, receipts, student documents) and `storage/app/public/`.
+- **MySQL/MariaDB Database:** Full logical SQL dump (`SET NAMES utf8mb4`, `DROP TABLE`, `CREATE TABLE`, `INSERT` rows) via `mysqldump --single-transaction --routines --triggers --events` (exports tables, views, triggers, stored routines, and events; uses `--defaults-extra-file` `0600` so credentials never appear on the CLI). When `mysqldump`/`proc_open` is unavailable on shared hosting, `BackupService` falls back to a pure-PHP PDO dumper which requires `REPEATABLE READ` + `START TRANSACTION WITH CONSISTENT SNAPSHOT` (failing closed if a consistent snapshot cannot be established) and exports **base tables and views only** (PDO fallback does not export triggers, stored routines, or events). Missing or non-executable `BACKUP_MYSQLDUMP_PATH` logs a warning before falling back to PDO.
+- **Persistent Application Files:** `storage/app/private/` (issued PDFs, certificates, invoices, receipts, student documents) and `storage/app/public/`. Symlinks inside included directories are rejected rather than silently followed.
 
 ### Excluded (Reproducible or Sensitive)
 - `vendor/`, `node_modules/`, `public/build/` (reproducible via Composer/NPM)
@@ -34,9 +34,10 @@ Configurable in `config/backup.php` / `.env`:
 - **Verify latest or specific backup:** `php artisan app:backup-verify [backup-id]`
 - **Restore to isolated target:** `php artisan app:backup-restore <backup-id> --target-db=<conn> --target-dir=<path>`
 - **Restore Safeguards (`app:backup-restore`):**
-  1. Verifies archive SHA-256 checksum & decryption tag **before** any database/file mutation.
-  2. Aborts if `--target-db` already contains tables unless `--overwrite-existing` is explicitly passed.
-  3. Requires `--force` (or interactive confirmation) whenever `APP_ENV=production`, `--target-db` matches the configured default connection, or `--target-dir` overlaps the live application directory.
+  1. Validates manifest paths, strict archive basenames (no traversal/symlinks), SHA-256 checksum, decryption tag, and tar archive headers/entries (rejecting path traversal, absolute paths, symlinks, and hardlinks) **before** any database/file mutation.
+  2. Checks every file write, directory creation, and copy operation; rolls back SQLite SQL imports transactionally on statement failure and cleans up newly copied restore files on mid-restore copy failure.
+  3. Aborts if `--target-db` already contains tables unless `--overwrite-existing` is explicitly passed.
+  4. Requires `--force` (or interactive confirmation) whenever `APP_ENV=production`, `--target-db` matches the configured default connection, or `--target-dir` overlaps the live application directory.
 - **Scheduled:** `app:backup-run` is registered daily at `03:00` `Asia/Kolkata` via `php artisan schedule:run`.
 
 ## 5. Recovery Procedures (DB, Files, Deployment, Corruption, Off-Site)

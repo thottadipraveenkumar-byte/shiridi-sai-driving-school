@@ -634,6 +634,665 @@ class BackupAndRecoveryTest extends TestCase
         }
     }
 
+    public function test_verify_and_restore_reject_invalid_manifest_filenames_and_traversal_attempts(): void
+    {
+        $service = app(BackupService::class);
+        $manifest = $service->run(includeDb: true, includeFiles: false, prune: false);
+        $manifestPath = $this->tempBackupDir.DIRECTORY_SEPARATOR.$manifest['backup_id'].'.manifest.json';
+
+        // Tamper archive_filename with path traversal
+        $tampered = $manifest;
+        $tampered['archive_filename'] = '../outside.tar.gz';
+        file_put_contents($manifestPath, json_encode($tampered));
+
+        try {
+            $service->verify($manifest['backup_id']);
+            $this->fail('Expected archive_filename traversal to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Invalid archive filename', $e->getMessage());
+        }
+
+        // Passing a manifest path outside backupDir must be rejected
+        $outsideManifest = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'outside.manifest.json';
+        @mkdir($this->tempRestoreDir, 0750, true);
+        file_put_contents($outsideManifest, json_encode($manifest));
+        try {
+            $service->verify($outsideManifest);
+            $this->fail('Expected outside manifest path to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('outside the backup directory', $e->getMessage());
+        }
+
+        // Passing '..' in backup identifier must be rejected
+        try {
+            $service->verify('../backup-20261215-000000-abcd');
+            $this->fail('Expected traversal in backup identifier to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Invalid backup manifest identifier', $e->getMessage());
+        }
+    }
+
+    public function test_verify_and_restore_reject_empty_database_dump_and_corrupted_archives(): void
+    {
+        $service = app(BackupService::class);
+
+        // Build a tar.gz containing a 0-byte database.sql
+        @mkdir($this->tempBackupDir, 0750, true);
+        $staging = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'empty_sql_stage';
+        @mkdir($staging, 0750, true);
+        file_put_contents($staging.DIRECTORY_SEPARATOR.'database.sql', '');
+
+        $tarPath = $this->tempBackupDir.DIRECTORY_SEPARATOR.'backup-20261215-010000-empt.tar';
+        $gzPath = $tarPath.'.gz';
+        $phar = new \PharData($tarPath);
+        $phar->buildFromDirectory($staging);
+        $phar->compress(\Phar::GZ);
+        unset($phar);
+        @unlink($tarPath);
+
+        $manifest = [
+            'backup_id' => 'backup-20261215-010000-empt',
+            'db_included' => true,
+            'files_included' => false,
+            'file_count' => 0,
+            'encrypted' => false,
+            'archive_filename' => basename($gzPath),
+            'size_bytes' => filesize($gzPath),
+            'sha256' => hash_file('sha256', $gzPath),
+            'status' => 'verified',
+        ];
+        file_put_contents(
+            $this->tempBackupDir.DIRECTORY_SEPARATOR.'backup-20261215-010000-empt.manifest.json',
+            json_encode($manifest)
+        );
+
+        try {
+            $service->verify('backup-20261215-010000-empt');
+            $this->fail('Expected empty database.sql to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('empty database.sql dump', $e->getMessage());
+        }
+
+        // Corrupted archive bytes fail SHA-256 check
+        file_put_contents($gzPath, 'corrupted-archive-bytes');
+        try {
+            $service->verify('backup-20261215-010000-empt');
+            $this->fail('Expected corrupted archive checksum/size mismatch to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertTrue(
+                str_contains($e->getMessage(), 'size mismatch') || str_contains($e->getMessage(), 'SHA-256'),
+                'Unexpected error: '.$e->getMessage()
+            );
+        }
+    }
+
+    public function test_extract_rejects_malicious_tar_paths_symlinks_and_hardlinks(): void
+    {
+        $service = app(BackupService::class);
+        $extractMethod = new \ReflectionMethod($service, 'extractPharArchive');
+        $extractMethod->setAccessible(true);
+
+        @mkdir($this->tempBackupDir, 0750, true);
+        @mkdir($this->tempRestoreDir, 0750, true);
+
+        $entries = [
+            '../evil.txt' => '0',
+            '..\\evil_win.txt' => '0',
+            'files/../../escape.txt' => '0',
+            '/etc/passwd' => '0',
+            '\\\\server\\share\\evil.txt' => '0',
+            'C:\\Windows\\win.ini' => '0',
+            'files/symlink-entry' => '2',
+            'files/hardlink-entry' => '1',
+            'PaxHeader/meta' => 'x',
+            'LongLink/meta' => 'L',
+        ];
+
+        foreach ($entries as $entryName => $typeFlag) {
+            $tarPath = $this->tempBackupDir.DIRECTORY_SEPARATOR.'malicious_'.md5($entryName.$typeFlag).'.tar';
+            $gzPath = $tarPath.'.gz';
+
+            // Craft minimal valid 512-byte ustar tar header + 1024-byte EOF blocks
+            $header = $this->buildTestTarHeader($entryName, $typeFlag, ($typeFlag === '1' || $typeFlag === '2') ? '/etc/passwd' : '');
+
+            file_put_contents($tarPath, $header.str_repeat("\0", 1024));
+            $gzHandle = gzopen($gzPath, 'wb9');
+            gzwrite($gzHandle, (string) file_get_contents($tarPath));
+            gzclose($gzHandle);
+            @unlink($tarPath);
+
+            $dest = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'extract_'.md5($entryName.$typeFlag);
+            @mkdir($dest, 0750, true);
+
+            try {
+                $extractMethod->invoke($service, $gzPath, $dest);
+                $this->fail("Expected malicious tar entry [{$entryName}] (type {$typeFlag}) to be rejected.");
+            } catch (RuntimeException $e) {
+                $this->assertTrue(
+                    str_contains($e->getMessage(), 'traversal')
+                    || str_contains($e->getMessage(), 'Unsafe')
+                    || str_contains($e->getMessage(), 'Unsupported'),
+                    'Unexpected error: '.$e->getMessage()
+                );
+            } finally {
+                @unlink($gzPath);
+            }
+        }
+
+        // Invalid tar header checksum must be rejected
+        $badChecksumHeader = $this->buildTestTarHeader('files/badsum.txt', '0');
+        $badChecksumHeader = substr_replace($badChecksumHeader, '000000 ', 148, 7);
+        $badChecksumGz = $this->tempBackupDir.DIRECTORY_SEPARATOR.'bad_checksum.tar.gz';
+        $gzHandle = gzopen($badChecksumGz, 'wb9');
+        gzwrite($gzHandle, $badChecksumHeader.str_repeat("\0", 1024));
+        gzclose($gzHandle);
+
+        $badDest = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'extract_badsum';
+        @mkdir($badDest, 0750, true);
+        try {
+            $extractMethod->invoke($service, $badChecksumGz, $badDest);
+            $this->fail('Expected invalid tar header checksum to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('checksum', $e->getMessage());
+        } finally {
+            @unlink($badChecksumGz);
+        }
+
+        // Truncated tar entry payload (claims 1024 bytes, has 0) must be rejected
+        $truncHeader = $this->buildTestTarHeader('files/truncated.txt', '0', '', 1024);
+        $truncGz = $this->tempBackupDir.DIRECTORY_SEPARATOR.'truncated_payload.tar.gz';
+        $gzHandle = gzopen($truncGz, 'wb9');
+        gzwrite($gzHandle, $truncHeader);
+        gzclose($gzHandle);
+
+        $truncDest = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'extract_trunc';
+        @mkdir($truncDest, 0750, true);
+        try {
+            $extractMethod->invoke($service, $truncGz, $truncDest);
+            $this->fail('Expected truncated tar payload to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('truncated', $e->getMessage());
+        } finally {
+            @unlink($truncGz);
+        }
+    }
+
+    private function buildTestTarHeader(string $entryName, string $typeFlag, string $linkTarget = '', int $size = 0): string
+    {
+        $header = str_repeat("\0", 512);
+        $header = substr_replace($header, str_pad($entryName, 100, "\0"), 0, 100);
+        $header = substr_replace($header, str_pad('0000644', 7, '0', STR_PAD_LEFT)."\0", 100, 8);
+        $header = substr_replace($header, str_pad('0000000', 7, '0', STR_PAD_LEFT)."\0", 108, 8);
+        $header = substr_replace($header, str_pad('0000000', 7, '0', STR_PAD_LEFT)."\0", 116, 8);
+        $header = substr_replace($header, str_pad(decoct($size), 11, '0', STR_PAD_LEFT)."\0", 124, 12);
+        $header = substr_replace($header, str_pad(decoct(time()), 11, '0', STR_PAD_LEFT)."\0", 136, 12);
+        $header = substr_replace($header, '        ', 148, 8);
+        $header = substr_replace($header, $typeFlag, 156, 1);
+        if ($linkTarget !== '') {
+            $header = substr_replace($header, str_pad($linkTarget, 100, "\0"), 157, 100);
+        }
+        $header = substr_replace($header, "ustar\0", 257, 6);
+        $header = substr_replace($header, '00', 263, 2);
+
+        $sum = 0;
+        for ($i = 0; $i < 512; $i++) {
+            $sum += ord($header[$i]);
+        }
+
+        return substr_replace($header, str_pad(decoct($sum), 6, '0', STR_PAD_LEFT)."\0 ", 148, 8);
+    }
+
+    public function test_sqlite_backup_exports_views_and_restore_rolls_back_on_partial_sql_failure(): void
+    {
+        if (DB::getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('SQLite transactional rollback test applies to SQLite driver.');
+        }
+
+        DB::statement('CREATE VIEW active_users_view AS SELECT id, email FROM users');
+        $user = User::factory()->create(['email' => 'view-backup@srishiridisai.test']);
+
+        $service = app(BackupService::class);
+        $manifest = $service->run(includeDb: true, includeFiles: false, prune: false);
+
+        // Restore into isolated SQLite DB and confirm view + data are restored
+        @mkdir($this->tempRestoreDir, 0750, true);
+        $restoreDb = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'view_restore.sqlite';
+        touch($restoreDb);
+
+        Config::set('database.connections.restore_view_target', [
+            'driver' => 'sqlite',
+            'database' => $restoreDb,
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ]);
+        DB::purge('restore_view_target');
+
+        $result = $service->restore($manifest['backup_id'], 'restore_view_target', null);
+        $this->assertGreaterThan(0, $result['restored_statements']);
+        $viewRows = DB::connection('restore_view_target')->select('SELECT email FROM active_users_view WHERE id = ?', [$user->id]);
+        $this->assertCount(1, $viewRows);
+        $this->assertSame('view-backup@srishiridisai.test', $viewRows[0]->email);
+        DB::disconnect('restore_view_target');
+
+        // Partial SQL failure test: importSqlFile rolls back completely on statement error
+        $rollbackDb = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'rollback_target.sqlite';
+        touch($rollbackDb);
+        Config::set('database.connections.restore_rollback_target', [
+            'driver' => 'sqlite',
+            'database' => $rollbackDb,
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ]);
+        DB::purge('restore_rollback_target');
+
+        $badSqlPath = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'bad_midway.sql';
+        file_put_contents($badSqlPath, "CREATE TABLE partial_check (id INTEGER PRIMARY KEY);\nINSERT INTO partial_check (id) VALUES (1);\nINSERT INTO nonexistent_table (id) VALUES (99);\n");
+
+        $importMethod = new \ReflectionMethod($service, 'importSqlFile');
+        $importMethod->setAccessible(true);
+
+        try {
+            $importMethod->invoke($service, $badSqlPath, 'restore_rollback_target');
+            $this->fail('Expected SQL import failure on invalid statement.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('SQL restore failed at statement #3', $e->getMessage());
+        }
+
+        $tables = DB::connection('restore_rollback_target')->select("SELECT name FROM sqlite_master WHERE type='table' AND name='partial_check'");
+        $this->assertCount(0, $tables, 'Expected transactional rollback to leave zero partial tables.');
+        DB::disconnect('restore_rollback_target');
+    }
+
+    public function test_failed_copy_during_restore_preserves_overwritten_preexisting_files_and_cleans_new_files(): void
+    {
+        // Deterministic subclass of BackupService controlling copy outcomes regardless of filesystem iteration order
+        $service = new class extends BackupService
+        {
+            public bool $failRollbackCopy = false;
+
+            protected function performFileCopy(string $source, string $destination): bool
+            {
+                if (basename($source) === 'fail_trigger.txt') {
+                    return false;
+                }
+                if ($this->failRollbackCopy && str_ends_with($source, '.bak')) {
+                    return false;
+                }
+
+                return parent::performFileCopy($source, $destination);
+            }
+        };
+
+        $copyMethod = new \ReflectionMethod(BackupService::class, 'copyDirectory');
+        $copyMethod->setAccessible(true);
+
+        $srcDir = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'src';
+        $destDir = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'dest';
+        @mkdir($srcDir.DIRECTORY_SEPARATOR.'deep'.DIRECTORY_SEPARATOR.'nested'.DIRECTORY_SEPARATOR.'sub', 0750, true);
+        @mkdir($destDir, 0750, true);
+
+        file_put_contents($srcDir.DIRECTORY_SEPARATOR.'existing.txt', 'overwritten-content');
+        file_put_contents($srcDir.DIRECTORY_SEPARATOR.'deep'.DIRECTORY_SEPARATOR.'nested'.DIRECTORY_SEPARATOR.'sub'.DIRECTORY_SEPARATOR.'new_file.txt', 'brand-new');
+        file_put_contents($srcDir.DIRECTORY_SEPARATOR.'fail_trigger.txt', 'trigger-failure');
+
+        file_put_contents($destDir.DIRECTORY_SEPARATOR.'existing.txt', 'original-content');
+
+        try {
+            $copyMethod->invoke($service, $srcDir, $destDir);
+            $this->fail('Expected copyDirectory failure on fail_trigger.txt.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Failed copying restored file', $e->getMessage());
+        }
+
+        // Pre-existing file MUST NOT be deleted and MUST retain its original content
+        $this->assertFileExists($destDir.DIRECTORY_SEPARATOR.'existing.txt');
+        $this->assertSame('original-content', file_get_contents($destDir.DIRECTORY_SEPARATOR.'existing.txt'));
+
+        // Newly created file and ALL recursively created parent directories MUST be rolled back
+        $this->assertFileDoesNotExist($destDir.DIRECTORY_SEPARATOR.'deep'.DIRECTORY_SEPARATOR.'nested'.DIRECTORY_SEPARATOR.'sub'.DIRECTORY_SEPARATOR.'new_file.txt');
+        $this->assertDirectoryDoesNotExist($destDir.DIRECTORY_SEPARATOR.'deep'.DIRECTORY_SEPARATOR.'nested'.DIRECTORY_SEPARATOR.'sub');
+        $this->assertDirectoryDoesNotExist($destDir.DIRECTORY_SEPARATOR.'deep'.DIRECTORY_SEPARATOR.'nested');
+        $this->assertDirectoryDoesNotExist($destDir.DIRECTORY_SEPARATOR.'deep');
+
+        // Rollback failure must be surfaced explicitly rather than silently swallowed
+        $service->failRollbackCopy = true;
+        try {
+            $copyMethod->invoke($service, $srcDir, $destDir);
+            $this->fail('Expected copyDirectory failure with rollback error.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Rollback incomplete', $e->getMessage());
+        }
+    }
+
+    public function test_restore_rejects_symlinked_destination_directory_and_destination_file(): void
+    {
+        $service = app(BackupService::class);
+        $copyMethod = new \ReflectionMethod($service, 'copyDirectory');
+        $copyMethod->setAccessible(true);
+
+        $srcDir = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'sym_src';
+        $realOutside = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'outside_target';
+        $symDestDir = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'sym_dest_dir';
+        $normalDestDir = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'normal_dest';
+        @mkdir($srcDir, 0750, true);
+        @mkdir($realOutside, 0750, true);
+        @mkdir($normalDestDir, 0750, true);
+        file_put_contents($srcDir.DIRECTORY_SEPARATOR.'payload.txt', 'data');
+        file_put_contents($realOutside.DIRECTORY_SEPARATOR.'secret.txt', 'keep');
+
+        if (! @symlink($realOutside, $symDestDir)) {
+            $this->markTestSkipped('Filesystem/OS permissions do not allow creating symlinks in this environment.');
+        }
+
+        try {
+            $copyMethod->invoke($service, $srcDir, $symDestDir);
+            $this->fail('Expected symlinked destination directory to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('symlinked', $e->getMessage());
+        }
+
+        $symDestFile = $normalDestDir.DIRECTORY_SEPARATOR.'payload.txt';
+        if (! @symlink($realOutside.DIRECTORY_SEPARATOR.'secret.txt', $symDestFile)) {
+            $this->markTestSkipped('Filesystem/OS permissions do not allow creating file symlinks in this environment.');
+        }
+
+        try {
+            $copyMethod->invoke($service, $srcDir, $normalDestDir);
+            $this->fail('Expected symlinked destination file to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('symlinked', $e->getMessage());
+        }
+        $this->assertSame('keep', file_get_contents($realOutside.DIRECTORY_SEPARATOR.'secret.txt'));
+    }
+
+    public function test_mysql_pdo_backup_lifecycle_handles_snapshot_query_rollback_and_commit_failures(): void
+    {
+        $service = app(BackupService::class);
+        $dumpMethod = new \ReflectionMethod($service, 'dumpMysqlViaPdo');
+        $dumpMethod->setAccessible(true);
+
+        @mkdir($this->tempRestoreDir, 0750, true);
+
+        // 1. Failure to start consistent snapshot
+        $snapshotFailPdo = new class extends \PDO
+        {
+            public function __construct() {}
+
+            public function exec(string $statement): int|false
+            {
+                if (str_contains($statement, 'CONSISTENT SNAPSHOT')) {
+                    throw new \PDOException('Consistent snapshot not supported');
+                }
+
+                return 0;
+            }
+        };
+
+        try {
+            $dumpMethod->invoke($service, $snapshotFailPdo, $this->tempRestoreDir.DIRECTORY_SEPARATOR.'snap_fail.sql');
+            $this->fail('Expected dumpMysqlViaPdo to abort when consistent snapshot fails.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('consistent MySQL snapshot', $e->getMessage());
+        }
+
+        // 2. Query failure after snapshot start executes ROLLBACK and surfaces original exception
+        $queryFailPdo = new class extends \PDO
+        {
+            public bool $rolledBack = false;
+
+            public function __construct() {}
+
+            public function exec(string $statement): int|false
+            {
+                if ($statement === 'ROLLBACK') {
+                    $this->rolledBack = true;
+                }
+
+                return 0;
+            }
+
+            public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): \PDOStatement|false
+            {
+                throw new \PDOException('Simulated SHOW FULL TABLES failure');
+            }
+        };
+
+        try {
+            $dumpMethod->invoke($service, $queryFailPdo, $this->tempRestoreDir.DIRECTORY_SEPARATOR.'query_fail.sql');
+            $this->fail('Expected dumpMysqlViaPdo to throw on query failure.');
+        } catch (\PDOException $e) {
+            $this->assertTrue($queryFailPdo->rolledBack);
+            $this->assertStringContainsString('Simulated SHOW FULL TABLES failure', $e->getMessage());
+        }
+
+        // 3. Rollback failure after query failure surfaces both original and rollback errors
+        $rollbackFailPdo = new class extends \PDO
+        {
+            public function __construct() {}
+
+            public function exec(string $statement): int|false
+            {
+                if ($statement === 'ROLLBACK') {
+                    throw new \PDOException('Connection lost during ROLLBACK');
+                }
+
+                return 0;
+            }
+
+            public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): \PDOStatement|false
+            {
+                throw new \PDOException('Original query failure');
+            }
+        };
+
+        try {
+            $dumpMethod->invoke($service, $rollbackFailPdo, $this->tempRestoreDir.DIRECTORY_SEPARATOR.'rb_fail.sql');
+            $this->fail('Expected rollback failure to be surfaced.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Original query failure', $e->getMessage());
+            $this->assertStringContainsString('MySQL ROLLBACK failed', $e->getMessage());
+        }
+
+        // 4. COMMIT failure after dump completes fails the backup explicitly
+        $commitFailPdo = new class extends \PDO
+        {
+            public function __construct() {}
+
+            public function exec(string $statement): int|false
+            {
+                if ($statement === 'COMMIT') {
+                    throw new \PDOException('COMMIT failed on server');
+                }
+
+                return 0;
+            }
+
+            public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): \PDOStatement|false
+            {
+                return new class extends \PDOStatement
+                {
+                    public function fetchAll(int $mode = \PDO::FETCH_DEFAULT, mixed ...$args): array
+                    {
+                        return [];
+                    }
+                };
+            }
+        };
+
+        try {
+            $dumpMethod->invoke($service, $commitFailPdo, $this->tempRestoreDir.DIRECTORY_SEPARATOR.'commit_fail.sql');
+            $this->fail('Expected COMMIT failure to fail the backup.');
+        } catch (\PDOException $e) {
+            $this->assertStringContainsString('COMMIT failed on server', $e->getMessage());
+        }
+    }
+
+    public function test_sql_parser_handles_mysqldump_delimiters_triggers_routines_and_comments(): void
+    {
+        $service = app(BackupService::class);
+        $splitMethod = new \ReflectionMethod($service, 'splitSqlStatements');
+        $splitMethod->setAccessible(true);
+
+        $mysqldumpSql = <<<'SQL'
+-- MySQL dump header with DELIMITER ; and END IF inside comment
+# Hash comment with ; semicolon and BEGIN END
+/* Standard block comment; END; IF; DELIMITER ;; ignored */
+/*!40101 SET NAMES utf8mb4 */;
+INSERT INTO `logs` VALUES (1, 'contains; semicolon and ;; double');
+DELIMITER ;;
+CREATE TRIGGER `audit_trg` AFTER INSERT ON `logs` FOR EACH ROW
+BEGIN
+    IF NEW.id > 0 THEN
+        INSERT INTO `audit` VALUES (NEW.id, 'semi;colon');
+    ELSEIF NEW.id = 0 THEN
+        INSERT INTO `audit` VALUES (0, 'zero');
+    ELSE
+        INSERT INTO `audit` VALUES (-1, 'neg');
+    END IF;
+END ;;
+CREATE PROCEDURE `sp_complex`(IN max_iter INT)
+BEGIN
+    DECLARE v_i INT DEFAULT 0;
+    BEGIN
+        DECLARE v_inner INT DEFAULT 1;
+        IF v_inner = 1 THEN
+            WHILE v_i < max_iter DO
+                SET v_i = v_i + 1;
+                CASE v_i
+                    WHEN 1 THEN INSERT INTO `audit` VALUES (1, 'one;');
+                    ELSE INSERT INTO `audit` VALUES (v_i, 'other');
+                END CASE;
+            END WHILE;
+        END IF;
+    END;
+    my_loop: LOOP
+        IF v_i <= 0 THEN
+            LEAVE my_loop;
+        END IF;
+        SET v_i = v_i - 1;
+    END LOOP;
+    SELECT 'done;;';
+END ;;
+DELIMITER ;
+CREATE TABLE `after_delim` (`id` INT);
+SQL;
+
+        $statements = $splitMethod->invoke($service, $mysqldumpSql);
+        $this->assertCount(5, $statements);
+        $this->assertStringContainsString('/*!40101 SET NAMES utf8mb4 */', $statements[0]);
+        $this->assertStringContainsString("'contains; semicolon and ;; double'", $statements[1]);
+        $this->assertStringContainsString('CREATE TRIGGER `audit_trg`', $statements[2]);
+        $this->assertStringContainsString('END IF;', $statements[2]);
+        $this->assertStringContainsString('CREATE PROCEDURE `sp_complex`(IN max_iter INT)', $statements[3]);
+        $this->assertStringContainsString('END WHILE;', $statements[3]);
+        $this->assertStringContainsString('END LOOP;', $statements[3]);
+        $this->assertSame('CREATE TABLE `after_delim` (`id` INT)', $statements[4]);
+
+        // Also verify SQLite trigger round-trip with BEGIN ...; END;
+        if (DB::getDriverName() === 'sqlite') {
+            DB::statement('CREATE TABLE trigger_audit_log (msg TEXT)');
+            DB::statement('CREATE TRIGGER users_insert_audit AFTER INSERT ON users BEGIN INSERT INTO trigger_audit_log (msg) VALUES (NEW.email); END');
+            $u = User::factory()->create(['email' => 'trg-test@srishiridisai.test']);
+
+            $manifest = $service->run(includeDb: true, includeFiles: false, prune: false);
+            $restoreDb = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'trg_restore.sqlite';
+            @mkdir($this->tempRestoreDir, 0750, true);
+            touch($restoreDb);
+
+            Config::set('database.connections.restore_trg_target', [
+                'driver' => 'sqlite',
+                'database' => $restoreDb,
+                'prefix' => '',
+                'foreign_key_constraints' => true,
+            ]);
+            DB::purge('restore_trg_target');
+
+            $service->restore($manifest['backup_id'], 'restore_trg_target', null);
+            $auditRows = DB::connection('restore_trg_target')->select('SELECT msg FROM trigger_audit_log WHERE msg = ?', [$u->email]);
+            $this->assertCount(1, $auditRows);
+            DB::disconnect('restore_trg_target');
+        }
+    }
+
+    public function test_gzip_decompression_rejects_truncated_and_crc_corrupted_streams(): void
+    {
+        $service = app(BackupService::class);
+        $decompressMethod = new \ReflectionMethod($service, 'decompressGzipFile');
+        $decompressMethod->setAccessible(true);
+
+        @mkdir($this->tempRestoreDir, 0750, true);
+        $validGz = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'valid.tar.gz';
+        $payload = str_repeat('SriShiridiSaiBackupPayload-1234567890', 50);
+        $gzHandle = gzopen($validGz, 'wb9');
+        gzwrite($gzHandle, $payload);
+        gzclose($gzHandle);
+
+        $rawGz = (string) file_get_contents($validGz);
+
+        // 1. Truncated gzip stream (missing trailer/CRC)
+        $truncGz = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'trunc.tar.gz';
+        file_put_contents($truncGz, substr($rawGz, 0, strlen($rawGz) - 10));
+        $outTrunc = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'out_trunc.tar';
+
+        try {
+            $decompressMethod->invoke($service, $truncGz, $outTrunc);
+            $this->fail('Expected truncated gzip stream to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Truncated or incomplete gzip', $e->getMessage());
+            $this->assertFileDoesNotExist($outTrunc);
+        }
+
+        // 2. CRC-corrupted gzip stream (flip bit in CRC32 trailer)
+        $crcGz = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'crc_bad.tar.gz';
+        $corrupted = $rawGz;
+        $corrupted[strlen($corrupted) - 6] = chr(ord($corrupted[strlen($corrupted) - 6]) ^ 0xFF);
+        file_put_contents($crcGz, $corrupted);
+        $outCrc = $this->tempRestoreDir.DIRECTORY_SEPARATOR.'out_crc.tar';
+
+        try {
+            $decompressMethod->invoke($service, $crcGz, $outCrc);
+            $this->fail('Expected CRC-corrupted gzip stream to be rejected.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('Corrupted gzip archive', $e->getMessage());
+            $this->assertFileDoesNotExist($outCrc);
+        }
+    }
+
+    public function test_write_checked_handles_partial_writes_and_throws_on_zero_or_failed_write(): void
+    {
+        $service = app(BackupService::class);
+        $writeMethod = new \ReflectionMethod($service, 'writeChecked');
+        $writeMethod->setAccessible(true);
+
+        if (in_array('sssbkshort', stream_get_wrappers(), true)) {
+            stream_wrapper_unregister('sssbkshort');
+        }
+
+        stream_wrapper_register('sssbkshort', ShortWriteTestStream::class);
+        try {
+            ShortWriteTestStream::$buffer = '';
+            ShortWriteTestStream::$failNext = false;
+            $handle = fopen('sssbkshort://test', 'wb');
+            $payload = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ-0123456789';
+            $writeMethod->invoke($service, $handle, $payload);
+            fclose($handle);
+            $this->assertSame($payload, ShortWriteTestStream::$buffer);
+
+            ShortWriteTestStream::$failNext = true;
+            $failHandle = fopen('sssbkshort://fail', 'wb');
+            try {
+                $writeMethod->invoke($service, $failHandle, 'should-fail');
+                $this->fail('Expected writeChecked to throw when fwrite returns 0.');
+            } catch (RuntimeException $e) {
+                $this->assertStringContainsString('Failed writing backup data', $e->getMessage());
+            } finally {
+                fclose($failHandle);
+            }
+        } finally {
+            stream_wrapper_unregister('sssbkshort');
+        }
+    }
+
     private function deleteDir(string $dir): void
     {
         if (! is_dir($dir)) {
@@ -657,4 +1316,32 @@ class BackupAndRecoveryTest extends TestCase
         }
         @rmdir($dir);
     }
+}
+
+class ShortWriteTestStream
+{
+    public static string $buffer = '';
+
+    public static bool $failNext = false;
+
+    public mixed $context = null;
+
+    public function stream_open(string $path, string $mode, int $options, ?string &$opened_path): bool
+    {
+        return true;
+    }
+
+    public function stream_write(string $data): int
+    {
+        if (self::$failNext) {
+            return 0;
+        }
+
+        $chunk = substr($data, 0, 3);
+        self::$buffer .= $chunk;
+
+        return strlen($chunk);
+    }
+
+    public function stream_close(): void {}
 }

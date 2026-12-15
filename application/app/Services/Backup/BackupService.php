@@ -74,7 +74,9 @@ class BackupService
             $fileCount = 0;
             if ($includeFiles) {
                 $filesRoot = $stagingDir.DIRECTORY_SEPARATOR.'files';
-                @mkdir($filesRoot, 0750, true);
+                if (! @mkdir($filesRoot, 0750, true) && ! is_dir($filesRoot)) {
+                    throw new RuntimeException("Unable to create backup files staging directory: {$filesRoot}");
+                }
                 $fileCount = $this->stageApplicationFiles($filesRoot);
             }
 
@@ -122,7 +124,14 @@ class BackupService
                 'status' => 'verified',
             ];
 
-            file_put_contents($manifestPath, json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+            $manifestJson = json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+            if ($manifestJson === false) {
+                throw new RuntimeException('Failed to encode backup manifest JSON.');
+            }
+            $writtenManifest = @file_put_contents($manifestPath, $manifestJson);
+            if ($writtenManifest === false || $writtenManifest !== strlen($manifestJson)) {
+                throw new RuntimeException("Failed to write backup manifest file: {$manifestPath}");
+            }
 
             // Verify archive readability & checksum immediately before reporting success
             $this->verify($manifestPath);
@@ -170,8 +179,8 @@ class BackupService
             throw new RuntimeException("Invalid backup manifest: {$manifestPath}");
         }
 
-        $archivePath = $backupDir.DIRECTORY_SEPARATOR.$manifest['archive_filename'];
-        if (! file_exists($archivePath)) {
+        $archivePath = $this->resolveArchivePath($backupDir, (string) $manifest['archive_filename']);
+        if (! is_file($archivePath)) {
             throw new RuntimeException("Backup archive missing: {$manifest['archive_filename']}");
         }
 
@@ -199,8 +208,19 @@ class BackupService
             }
 
             $phar = new PharData($inspectPath);
-            if (! empty($manifest['db_included']) && ! isset($phar['database.sql'])) {
-                throw new RuntimeException('Backup archive is missing database.sql.');
+            $this->validatePharEntries($phar);
+
+            if (! empty($manifest['db_included'])) {
+                if (! isset($phar['database.sql'])) {
+                    throw new RuntimeException('Backup archive is missing database.sql.');
+                }
+                if ((int) $phar['database.sql']->getSize() <= 0) {
+                    throw new RuntimeException('Backup archive contains an empty database.sql dump.');
+                }
+            }
+
+            if (! empty($manifest['files_included']) && (int) ($manifest['file_count'] ?? 0) > 0 && ! isset($phar['files'])) {
+                throw new RuntimeException('Backup archive is missing expected files directory.');
             }
             unset($phar);
         } finally {
@@ -219,11 +239,13 @@ class BackupService
     ): array {
         $manifest = $this->verify($manifestOrArchivePath);
         $backupDir = $this->ensureBackupDirectory();
-        $archivePath = $backupDir.DIRECTORY_SEPARATOR.$manifest['archive_filename'];
+        $archivePath = $this->resolveArchivePath($backupDir, (string) $manifest['archive_filename']);
 
         $tempDir = $backupDir.DIRECTORY_SEPARATOR.'.restore-'.Str::random(8);
         $tempGz = null;
-        @mkdir($tempDir, 0750, true);
+        if (! @mkdir($tempDir, 0750, true) && ! is_dir($tempDir)) {
+            throw new RuntimeException("Unable to create restore staging directory: {$tempDir}");
+        }
 
         try {
             $extractSource = $archivePath;
@@ -243,13 +265,23 @@ class BackupService
             $restoredFiles = 0;
 
             $sqlFile = $tempDir.DIRECTORY_SEPARATOR.'database.sql';
-            if ($targetConnection !== null && file_exists($sqlFile)) {
-                $restoredTables = $this->importSqlFile($sqlFile, $targetConnection);
+            if ($targetConnection !== null) {
+                if (! empty($manifest['db_included']) && (! is_file($sqlFile) || filesize($sqlFile) === 0)) {
+                    throw new RuntimeException('Extracted backup is missing a valid database.sql file.');
+                }
+                if (is_file($sqlFile)) {
+                    $restoredTables = $this->importSqlFile($sqlFile, $targetConnection);
+                }
             }
 
             $extractedFiles = $tempDir.DIRECTORY_SEPARATOR.'files';
-            if ($targetDirectory !== null && is_dir($extractedFiles)) {
-                $restoredFiles = $this->copyDirectory($extractedFiles, $targetDirectory);
+            if ($targetDirectory !== null) {
+                if (! empty($manifest['files_included']) && (int) ($manifest['file_count'] ?? 0) > 0 && ! is_dir($extractedFiles)) {
+                    throw new RuntimeException('Extracted backup is missing expected files directory.');
+                }
+                if (is_dir($extractedFiles)) {
+                    $restoredFiles = $this->copyDirectory($extractedFiles, $targetDirectory);
+                }
             }
 
             Log::info('Backup restore completed.', [
@@ -613,17 +645,29 @@ class BackupService
                 if ($this->dumpMysqlViaBinary($mysqldump, $connection->getConfig(), $sqlPath)) {
                     $tables = count($connection->select("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'"));
 
+                    if (! is_file($sqlPath) || filesize($sqlPath) === 0) {
+                        throw new RuntimeException('mysqldump produced an empty SQL dump.');
+                    }
+
                     return ['mysqldump', $tables];
                 }
             }
 
             $tables = $this->dumpMysqlViaPdo($connection->getPdo(), $sqlPath);
 
+            if (! is_file($sqlPath) || filesize($sqlPath) === 0) {
+                throw new RuntimeException('MySQL PDO dump produced an empty SQL dump.');
+            }
+
             return ['pdo_mysql', $tables];
         }
 
         if ($driver === 'sqlite') {
             $tables = $this->dumpSqliteViaPdo($connection->getPdo(), $sqlPath);
+
+            if (! is_file($sqlPath) || filesize($sqlPath) === 0) {
+                throw new RuntimeException('SQLite PDO dump produced an empty SQL dump.');
+            }
 
             return ['pdo_sqlite', $tables];
         }
@@ -634,8 +678,15 @@ class BackupService
     private function resolveMysqldumpBinary(): ?string
     {
         $configured = config('backup.mysqldump_path');
-        if (is_string($configured) && trim($configured) !== '' && is_executable($configured)) {
-            return $configured;
+        if (is_string($configured) && trim($configured) !== '') {
+            $trimmed = trim($configured);
+            if (is_executable($trimmed)) {
+                return $trimmed;
+            }
+
+            Log::warning('Configured BACKUP_MYSQLDUMP_PATH is not executable; falling back to PDO dumper.', [
+                'mysqldump_path' => $trimmed,
+            ]);
         }
 
         return null;
@@ -655,7 +706,10 @@ class BackupService
                 .'user="'.addslashes((string) ($config['username'] ?? ''))."\"\n"
                 .'password="'.addslashes((string) ($config['password'] ?? ''))."\"\n";
 
-            file_put_contents($defaultsFile, $cnf);
+            $written = @file_put_contents($defaultsFile, $cnf);
+            if ($written === false || $written !== strlen($cnf)) {
+                throw new RuntimeException('Unable to write temporary mysqldump configuration file.');
+            }
             @chmod($defaultsFile, 0600);
 
             $cmd = [
@@ -664,6 +718,7 @@ class BackupService
                 '--single-transaction',
                 '--routines',
                 '--triggers',
+                '--events',
                 '--hex-blob',
                 '--default-character-set=utf8mb4',
                 (string) ($config['database'] ?? ''),
@@ -714,16 +769,29 @@ class BackupService
             throw new RuntimeException("Unable to open SQL dump file for writing: {$sqlPath}");
         }
 
+        $inConsistentSnapshot = false;
+
         try {
-            fwrite($handle, "-- Sri Shiridi Sai Driving School MySQL Logical Dump\n");
-            fwrite($handle, "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n");
+            try {
+                $pdo->exec('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+                $pdo->exec('START TRANSACTION WITH CONSISTENT SNAPSHOT');
+                $inConsistentSnapshot = true;
+            } catch (\Throwable $e) {
+                throw new RuntimeException('Unable to establish consistent MySQL snapshot for PDO backup: '.$e->getMessage(), 0, $e);
+            }
+
+            $this->writeChecked($handle, "-- Sri Shiridi Sai Driving School MySQL Logical Dump\n");
+            $this->writeChecked($handle, "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n");
 
             $tables = $pdo->query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->fetchAll(PDO::FETCH_NUM);
             foreach ($tables as $row) {
                 $table = (string) $row[0];
                 $createRow = $pdo->query("SHOW CREATE TABLE `{$table}`")->fetch(PDO::FETCH_NUM);
-                fwrite($handle, "DROP TABLE IF EXISTS `{$table}`;\n");
-                fwrite($handle, $createRow[1].";\n\n");
+                if (! is_array($createRow) || empty($createRow[1])) {
+                    throw new RuntimeException("Unable to read CREATE TABLE definition for `{$table}`.");
+                }
+                $this->writeChecked($handle, "DROP TABLE IF EXISTS `{$table}`;\n");
+                $this->writeChecked($handle, $createRow[1].";\n\n");
 
                 $stmt = $pdo->query("SELECT * FROM `{$table}`");
                 $colCount = $stmt->columnCount();
@@ -746,14 +814,43 @@ class BackupService
                         return $pdo->quote((string) $val);
                     }, $dataRow);
 
-                    fwrite($handle, "INSERT INTO `{$table}` ({$colList}) VALUES (".implode(', ', $values).");\n");
+                    $this->writeChecked($handle, "INSERT INTO `{$table}` ({$colList}) VALUES (".implode(', ', $values).");\n");
                 }
-                fwrite($handle, "\n");
+                $this->writeChecked($handle, "\n");
             }
 
-            fwrite($handle, "SET FOREIGN_KEY_CHECKS=1;\n");
+            $views = $pdo->query("SHOW FULL TABLES WHERE Table_type = 'VIEW'")->fetchAll(PDO::FETCH_NUM);
+            foreach ($views as $viewRow) {
+                $view = (string) $viewRow[0];
+                $createView = $pdo->query("SHOW CREATE VIEW `{$view}`")->fetch(PDO::FETCH_NUM);
+                if (is_array($createView) && ! empty($createView[1])) {
+                    $this->writeChecked($handle, "DROP VIEW IF EXISTS `{$view}`;\n");
+                    $this->writeChecked($handle, $createView[1].";\n\n");
+                }
+            }
+
+            $this->writeChecked($handle, "SET FOREIGN_KEY_CHECKS=1;\n");
+            $pdo->exec('COMMIT');
+            $inConsistentSnapshot = false;
 
             return count($tables);
+        } catch (\Throwable $e) {
+            if ($inConsistentSnapshot) {
+                try {
+                    $pdo->exec('ROLLBACK');
+                } catch (\Throwable $rollbackException) {
+                    Log::error('MySQL PDO backup rollback failed after dump error.', [
+                        'original_error' => Str::limit($e->getMessage(), 200),
+                        'rollback_error' => Str::limit($rollbackException->getMessage(), 200),
+                    ]);
+                    throw new RuntimeException(
+                        $e->getMessage().' | MySQL ROLLBACK failed: '.$rollbackException->getMessage(),
+                        0,
+                        $e
+                    );
+                }
+            }
+            throw $e;
         } finally {
             fclose($handle);
         }
@@ -767,13 +864,13 @@ class BackupService
         }
 
         try {
-            fwrite($handle, "PRAGMA foreign_keys=OFF;\n");
+            $this->writeChecked($handle, "PRAGMA foreign_keys=OFF;\n");
             $tables = $pdo->query("SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid")->fetchAll(PDO::FETCH_ASSOC);
 
             foreach ($tables as $tableInfo) {
                 $table = (string) $tableInfo['name'];
-                fwrite($handle, "DROP TABLE IF EXISTS \"{$table}\";\n");
-                fwrite($handle, $tableInfo['sql'].";\n");
+                $this->writeChecked($handle, "DROP TABLE IF EXISTS \"{$table}\";\n");
+                $this->writeChecked($handle, $tableInfo['sql'].";\n");
 
                 $rows = $pdo->query("SELECT * FROM \"{$table}\"")->fetchAll(PDO::FETCH_ASSOC);
                 foreach ($rows as $row) {
@@ -788,11 +885,21 @@ class BackupService
 
                         return $pdo->quote((string) $v);
                     }, array_values($row)));
-                    fwrite($handle, "INSERT INTO \"{$table}\" ({$cols}) VALUES ({$vals});\n");
+                    $this->writeChecked($handle, "INSERT INTO \"{$table}\" ({$cols}) VALUES ({$vals});\n");
                 }
             }
 
-            fwrite($handle, "PRAGMA foreign_keys=ON;\n");
+            $objects = $pdo->query("SELECT type, name, sql FROM sqlite_master WHERE type IN ('index', 'view', 'trigger') AND name NOT LIKE 'sqlite_%' AND sql IS NOT NULL ORDER BY CASE type WHEN 'index' THEN 1 WHEN 'view' THEN 2 ELSE 3 END, rowid")->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($objects as $obj) {
+                if ($obj['type'] === 'view') {
+                    $this->writeChecked($handle, "DROP VIEW IF EXISTS \"{$obj['name']}\";\n");
+                } elseif ($obj['type'] === 'trigger') {
+                    $this->writeChecked($handle, "DROP TRIGGER IF EXISTS \"{$obj['name']}\";\n");
+                }
+                $this->writeChecked($handle, $obj['sql'].";\n");
+            }
+
+            $this->writeChecked($handle, "PRAGMA foreign_keys=ON;\n");
 
             return count($tables);
         } finally {
@@ -824,14 +931,24 @@ class BackupService
                     continue;
                 }
 
+                if ($item->isLink()) {
+                    throw new RuntimeException("Refusing to back up symlinked path inside {$relativeNorm}: {$subPath}");
+                }
+
                 $dest = $filesRoot.DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $relativeNorm.'/'.$subPath);
                 if ($item->isDir()) {
-                    @mkdir($dest, 0750, true);
-                } else {
-                    @mkdir(dirname($dest), 0750, true);
-                    if (@copy($item->getPathname(), $dest)) {
-                        $count++;
+                    if (! @mkdir($dest, 0750, true) && ! is_dir($dest)) {
+                        throw new RuntimeException("Unable to create backup staging directory: {$dest}");
                     }
+                } else {
+                    $parent = dirname($dest);
+                    if (! @mkdir($parent, 0750, true) && ! is_dir($parent)) {
+                        throw new RuntimeException("Unable to create backup staging parent directory: {$parent}");
+                    }
+                    if (! @copy($item->getPathname(), $dest)) {
+                        throw new RuntimeException("Failed copying file into backup staging: {$relativeNorm}/{$subPath}");
+                    }
+                    $count++;
                 }
             }
         }
@@ -1043,7 +1160,10 @@ class BackupService
             throw new RuntimeException('Backup decryption or authentication tag verification failed.');
         }
 
-        file_put_contents($destPath, $plaintext);
+        $written = @file_put_contents($destPath, $plaintext);
+        if ($written === false || $written !== strlen($plaintext)) {
+            throw new RuntimeException("Failed writing decrypted legacy backup archive: {$destPath}");
+        }
     }
 
     private function deriveEncryptionKey(string $rawKey): string
@@ -1071,22 +1191,82 @@ class BackupService
             return $manifests[0];
         }
 
-        if (is_file($input) && str_ends_with($input, '.manifest.json')) {
-            return $input;
+        $trimmed = trim($input);
+        if (str_contains($trimmed, "\0")) {
+            throw new RuntimeException('Invalid backup manifest identifier.');
         }
 
-        $candidate = $backupDir.DIRECTORY_SEPARATOR.basename($input);
-        if (is_file($candidate) && str_ends_with($candidate, '.manifest.json')) {
+        // Allow passing an explicit manifest path ONLY if it resolves strictly inside $backupDir
+        if (str_ends_with($trimmed, '.manifest.json') && (str_contains($trimmed, '/') || str_contains($trimmed, '\\'))) {
+            $canonicalInput = $this->resolveCanonicalPath($trimmed);
+            if ($this->isPathStrictlyInsideDirectory($canonicalInput, $backupDir) && is_file($canonicalInput) && ! is_link($canonicalInput)) {
+                return $canonicalInput;
+            }
+
+            throw new RuntimeException("Backup manifest path is outside the backup directory or missing: {$input}");
+        }
+
+        $filename = basename($trimmed);
+        if ($filename !== $trimmed || str_contains($trimmed, '..')) {
+            throw new RuntimeException("Invalid backup manifest identifier: {$input}");
+        }
+
+        $candidate = $backupDir.DIRECTORY_SEPARATOR.$filename;
+        if (is_file($candidate) && ! is_link($candidate) && str_ends_with($candidate, '.manifest.json')) {
             return $candidate;
         }
 
-        $id = preg_replace('/\.(tar\.gz(\.enc)?|manifest\.json)$/', '', basename($input));
+        $id = preg_replace('/\.(tar\.gz(\.enc)?|manifest\.json)$/', '', $filename);
+        if (! is_string($id) || $id === '' || str_contains($id, '..')) {
+            throw new RuntimeException("Invalid backup identifier: {$input}");
+        }
+
         $byId = $backupDir.DIRECTORY_SEPARATOR.$id.'.manifest.json';
-        if (is_file($byId)) {
+        if (is_file($byId) && ! is_link($byId)) {
             return $byId;
         }
 
         throw new RuntimeException("Backup manifest not found for: {$input}");
+    }
+
+    private function resolveArchivePath(string $backupDir, string $archiveFilename): string
+    {
+        $trimmed = trim($archiveFilename);
+        if (
+            $trimmed === ''
+            || str_contains($trimmed, "\0")
+            || str_contains($trimmed, '/')
+            || str_contains($trimmed, '\\')
+            || str_contains($trimmed, '..')
+            || basename($trimmed) !== $trimmed
+        ) {
+            throw new RuntimeException("Invalid archive filename in manifest: {$archiveFilename}");
+        }
+
+        $candidate = $backupDir.DIRECTORY_SEPARATOR.$trimmed;
+        if (is_link($candidate)) {
+            throw new RuntimeException("Backup archive must not be a symlink: {$trimmed}");
+        }
+
+        $canonical = $this->resolveCanonicalPath($candidate);
+        if (! $this->isPathStrictlyInsideDirectory($canonical, $backupDir)) {
+            throw new RuntimeException("Backup archive resolves outside backup directory: {$trimmed}");
+        }
+
+        return $canonical;
+    }
+
+    private function isPathStrictlyInsideDirectory(string $canonicalPath, string $canonicalDir): bool
+    {
+        $normPath = rtrim(str_replace('\\', '/', $canonicalPath), '/');
+        $normDir = rtrim(str_replace('\\', '/', $this->resolveCanonicalPath($canonicalDir)), '/');
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            $normPath = strtolower($normPath);
+            $normDir = strtolower($normDir);
+        }
+
+        return $normDir !== '' && str_starts_with($normPath, $normDir.'/');
     }
 
     private function importSqlFile(string $sqlPath, string $connectionName): int
@@ -1096,59 +1276,189 @@ class BackupService
             throw new RuntimeException('Database SQL file is empty.');
         }
 
-        $pdo = DB::connection($connectionName)->getPdo();
+        $connection = DB::connection($connectionName);
+        $driver = $connection->getDriverName();
+        $pdo = $connection->getPdo();
         $statements = $this->splitSqlStatements($sql);
         $executed = 0;
 
-        foreach ($statements as $statement) {
-            $pdo->exec($statement);
-            $executed++;
+        // SQLite supports transactional DDL, preventing partial restores on statement failure.
+        $useTransaction = $driver === 'sqlite';
+        if ($useTransaction) {
+            $pdo->beginTransaction();
+        }
+
+        try {
+            foreach ($statements as $statement) {
+                if ($useTransaction && preg_match('/^\s*PRAGMA\s+foreign_keys\s*=/i', $statement) === 1) {
+                    continue;
+                }
+                $pdo->exec($statement);
+                $executed++;
+            }
+
+            if ($useTransaction && $pdo->inTransaction()) {
+                $pdo->commit();
+            }
+        } catch (\Throwable $e) {
+            if ($useTransaction && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw new RuntimeException("SQL restore failed at statement #".($executed + 1).': '.$e->getMessage(), 0, $e);
         }
 
         return $executed;
     }
 
-    private function splitSqlStatements(string $sql): array
+    protected function splitSqlStatements(string $sql): array
     {
         $statements = [];
         $buffer = '';
+        $delimiter = ';';
         $inSingle = false;
         $inDouble = false;
+        $inBacktick = false;
+        $inBlockComment = false;
+        $compoundDepth = 0;
+        $controlDepth = 0;
+        $caseDepth = 0;
         $len = strlen($sql);
 
-        for ($i = 0; $i < $len; $i++) {
+        $i = 0;
+        while ($i < $len) {
             $char = $sql[$i];
-            $prev = $i > 0 ? $sql[$i - 1] : '';
+            $next = $sql[$i + 1] ?? '';
 
-            if (! $inSingle && ! $inDouble && $char === '-' && ($sql[$i + 1] ?? '') === '-' && ($buffer === '' || str_ends_with($buffer, "\n"))) {
-                $newlinePos = strpos($sql, "\n", $i);
-                if ($newlinePos === false) {
-                    break;
+            // Handle block comments (preserve MySQL conditional /*! ... */ comments)
+            if ($inBlockComment) {
+                $buffer .= $char;
+                if ($char === '*' && $next === '/') {
+                    $buffer .= '/';
+                    $inBlockComment = false;
+                    $i += 2;
+                    continue;
                 }
-                $i = $newlinePos;
+                $i++;
                 continue;
             }
 
-            if ($char === "'" && ! $inDouble && $prev !== '\\') {
-                if ($inSingle && ($sql[$i + 1] ?? '') === "'") {
+            if (! $inSingle && ! $inDouble && ! $inBacktick) {
+                // Line-start DELIMITER directive (e.g. DELIMITER ;; or DELIMITER ;)
+                $atLineStart = $i === 0 || $sql[$i - 1] === "\n";
+                if ($atLineStart && preg_match('/\G[ \t]*DELIMITER[ \t]+(\S+)[ \t]*(?:\r?\n|$)/i', $sql, $m, 0, $i) === 1) {
+                    $trimmed = trim($buffer);
+                    if ($trimmed !== '') {
+                        $statements[] = $trimmed;
+                        $buffer = '';
+                    }
+                    $delimiter = $m[1];
+                    $compoundDepth = 0;
+                    $controlDepth = 0;
+                    $caseDepth = 0;
+                    $i += strlen($m[0]);
+                    continue;
+                }
+
+                // Line comments (-- or #)
+                if (($char === '-' && $next === '-' && ($i + 2 >= $len || $sql[$i + 2] === ' ' || $sql[$i + 2] === "\t" || $sql[$i + 2] === "\r" || $sql[$i + 2] === "\n")) || $char === '#') {
+                    $newlinePos = strpos($sql, "\n", $i);
+                    if ($newlinePos === false) {
+                        break;
+                    }
+                    $i = $newlinePos + 1;
+                    continue;
+                }
+
+                // Block comment start
+                if ($char === '/' && $next === '*') {
+                    if (($sql[$i + 2] ?? '') === '!') {
+                        $inBlockComment = true;
+                        $buffer .= '/*!';
+                        $i += 3;
+                        continue;
+                    }
+                    $endComment = strpos($sql, '*/', $i + 2);
+                    if ($endComment === false) {
+                        break;
+                    }
+                    $i = $endComment + 2;
+                    continue;
+                }
+
+                // Match current delimiter
+                $delimLen = strlen($delimiter);
+                if ($delimLen > 0 && substr($sql, $i, $delimLen) === $delimiter) {
+                    if ($delimiter !== ';' || ($compoundDepth === 0 && $controlDepth === 0 && $caseDepth === 0)) {
+                        $trimmed = trim($buffer);
+                        if ($trimmed !== '') {
+                            $statements[] = $trimmed;
+                        }
+                        $buffer = '';
+                        $compoundDepth = 0;
+                        $controlDepth = 0;
+                        $caseDepth = 0;
+                        $i += $delimLen;
+                        continue;
+                    }
+                }
+
+                // Track compound BEGIN/END and nested control blocks (IF/LOOP/WHILE/REPEAT/CASE)
+                if ($delimiter === ';' && ctype_alpha($char) && ($i === 0 || (! ctype_alnum($sql[$i - 1]) && $sql[$i - 1] !== '_'))) {
+                    if (preg_match('/\GEND\s+(IF|LOOP|WHILE|REPEAT|CASE)\b/i', $sql, $endKw, 0, $i) === 1) {
+                        $closing = strtoupper($endKw[1]);
+                        if ($closing === 'CASE') {
+                            if ($caseDepth > 0) {
+                                $caseDepth--;
+                            }
+                        } elseif ($controlDepth > 0) {
+                            $controlDepth--;
+                        }
+                        $buffer .= $endKw[0];
+                        $i += strlen($endKw[0]);
+                        continue;
+                    }
+
+                    if (preg_match('/\G(CASE|BEGIN|END|IF|LOOP|WHILE|REPEAT)\b/i', $sql, $kw, 0, $i) === 1) {
+                        $word = strtoupper($kw[1]);
+                        if ($word === 'CASE') {
+                            $caseDepth++;
+                        } elseif ($word === 'BEGIN') {
+                            if ($compoundDepth > 0 || preg_match('/^\s*CREATE\s+(?:DEFINER\s*=\s*\S+\s+)?(?:TEMP\s+|TEMPORARY\s+)?(?:TRIGGER|PROCEDURE|FUNCTION|EVENT)\b/i', $buffer) === 1) {
+                                $compoundDepth++;
+                            }
+                        } elseif ($word === 'END') {
+                            if ($caseDepth > 0) {
+                                $caseDepth--;
+                            } elseif ($compoundDepth > 0) {
+                                $compoundDepth--;
+                            }
+                        } elseif ($compoundDepth > 0) {
+                            $controlDepth++;
+                        }
+                    }
+                }
+            }
+
+            // Quote handling with proper backslash-escape tracking
+            if ($char === "'" && ! $inDouble && ! $inBacktick) {
+                if ($inSingle && $next === "'") {
                     $buffer .= "''";
-                    $i++;
+                    $i += 2;
                     continue;
                 }
                 $inSingle = ! $inSingle;
-            } elseif ($char === '"' && ! $inSingle && $prev !== '\\') {
+            } elseif ($char === '"' && ! $inSingle && ! $inBacktick) {
                 $inDouble = ! $inDouble;
+            } elseif ($char === '`' && ! $inSingle && ! $inDouble) {
+                $inBacktick = ! $inBacktick;
+            } elseif ($char === '\\' && ($inSingle || $inDouble) && $i + 1 < $len) {
+                $buffer .= $char.$next;
+                $i += 2;
+                continue;
             }
 
-            if ($char === ';' && ! $inSingle && ! $inDouble) {
-                $trimmed = trim($buffer);
-                if ($trimmed !== '') {
-                    $statements[] = $trimmed;
-                }
-                $buffer = '';
-            } else {
-                $buffer .= $char;
-            }
+            $buffer .= $char;
+            $i++;
         }
 
         $trimmed = trim($buffer);
@@ -1168,26 +1478,43 @@ class BackupService
         }
 
         try {
-            $gz = new PharData($tmpGz);
-            $tar = $gz->decompress();
-            unset($gz, $tar);
+            $this->decompressGzipFile($tmpGz, $tmpTar);
+
+            if (! is_file($tmpTar) || filesize($tmpTar) === 0) {
+                throw new RuntimeException('Decompressed tar archive is missing or empty.');
+            }
+
+            $this->validateTarHeaders($tmpTar);
 
             $phar = new PharData($tmpTar);
+            $this->validatePharEntries($phar);
+
             $iterator = new RecursiveIteratorIterator($phar, RecursiveIteratorIterator::LEAVES_ONLY);
 
             foreach ($iterator as $item) {
-                $relPath = ltrim(str_replace('\\', '/', $iterator->getSubPathName()), '/');
-                if ($relPath === '' || str_contains($relPath, '..')) {
-                    continue;
+                $rawRelPath = $iterator->getSubPathName();
+                $this->validateArchiveEntryPath($rawRelPath);
+                $relPath = str_replace('\\', '/', $rawRelPath);
+
+                if ($item->isLink()) {
+                    throw new RuntimeException("Unsafe symlink entry in backup archive: {$relPath}");
                 }
 
                 $target = $destDir.DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $relPath);
-                @mkdir(dirname($target), 0750, true);
+                $parent = dirname($target);
+                if (! @mkdir($parent, 0750, true) && ! is_dir($parent)) {
+                    throw new RuntimeException("Unable to create restore extraction directory: {$parent}");
+                }
+
                 $contents = file_get_contents($item->getPathname());
                 if ($contents === false) {
                     throw new RuntimeException("Unable to read archive entry: {$relPath}");
                 }
-                file_put_contents($target, $contents);
+
+                $written = @file_put_contents($target, $contents);
+                if ($written === false || $written !== strlen($contents)) {
+                    throw new RuntimeException("Failed writing extracted archive entry: {$relPath}");
+                }
             }
 
             unset($phar);
@@ -1197,27 +1524,386 @@ class BackupService
         }
     }
 
+    private function validatePharEntries(PharData $phar): void
+    {
+        $iterator = new RecursiveIteratorIterator($phar, RecursiveIteratorIterator::SELF_FIRST);
+        foreach ($iterator as $item) {
+            $rawRelPath = $iterator->getSubPathName();
+            $this->validateArchiveEntryPath($rawRelPath);
+
+            if ($item->isLink()) {
+                throw new RuntimeException("Unsafe symlink entry in backup archive: {$rawRelPath}");
+            }
+        }
+    }
+
+    private function validateArchiveEntryPath(string $rawPath): void
+    {
+        if (
+            $rawPath === ''
+            || str_contains($rawPath, "\0")
+            || str_starts_with($rawPath, '/')
+            || str_starts_with($rawPath, '\\')
+            || preg_match('/^[A-Za-z]:/', $rawPath) === 1
+        ) {
+            throw new RuntimeException("Unsafe archive entry path: {$rawPath}");
+        }
+
+        $normalized = str_replace('\\', '/', $rawPath);
+        foreach (explode('/', rtrim($normalized, '/')) as $segment) {
+            if ($segment === '..') {
+                throw new RuntimeException("Archive path traversal attempt detected: {$rawPath}");
+            }
+        }
+    }
+
+    private function validateTarHeaders(string $tarPath): void
+    {
+        $handle = fopen($tarPath, 'rb');
+        if ($handle === false) {
+            throw new RuntimeException("Unable to inspect tar archive headers: {$tarPath}");
+        }
+
+        $fileSize = (int) filesize($tarPath);
+
+        try {
+            while (! feof($handle)) {
+                $header = $this->readExactBytes($handle, 512);
+                if ($header === null) {
+                    throw new RuntimeException('Corrupted or truncated tar archive header.');
+                }
+                if ($header === str_repeat("\0", 512)) {
+                    break;
+                }
+
+                // Validate POSIX/ustar 512-byte header checksum
+                $storedRaw = rtrim(substr($header, 148, 8), "\0 ");
+                if ($storedRaw === '' || preg_match('/^[0-7]+$/', $storedRaw) !== 1) {
+                    throw new RuntimeException('Corrupted tar archive header checksum.');
+                }
+                $storedChecksum = (int) octdec($storedRaw);
+
+                $computedChecksum = 0;
+                for ($i = 0; $i < 512; $i++) {
+                    $computedChecksum += ($i >= 148 && $i < 156) ? 32 : ord($header[$i]);
+                }
+                if ($computedChecksum !== $storedChecksum) {
+                    throw new RuntimeException('Invalid tar archive header checksum.');
+                }
+
+                $name = rtrim(substr($header, 0, 100), "\0");
+                $sizeOct = trim(rtrim(substr($header, 124, 12), "\0 "));
+                $typeFlag = $header[156];
+                $prefix = rtrim(substr($header, 345, 155), "\0");
+                $fullName = $prefix !== '' ? "{$prefix}/{$name}" : $name;
+
+                if ($typeFlag === '1' || $typeFlag === '2') {
+                    throw new RuntimeException("Unsafe link entry detected in backup archive: {$fullName}");
+                }
+
+                if (in_array($typeFlag, ['x', 'g', 'L', 'K'], true)) {
+                    throw new RuntimeException("Unsupported tar metadata entry type '{$typeFlag}' in backup archive.");
+                }
+
+                if (! in_array($typeFlag, ['0', "\0", '5'], true)) {
+                    throw new RuntimeException("Unsupported tar entry type '{$typeFlag}' in backup archive: {$fullName}");
+                }
+
+                $this->validateArchiveEntryPath($fullName);
+
+                if ($sizeOct !== '' && preg_match('/^[0-7]+$/', $sizeOct) !== 1) {
+                    throw new RuntimeException("Invalid tar entry size for: {$fullName}");
+                }
+
+                $size = $sizeOct !== '' ? (int) octdec($sizeOct) : 0;
+                if ($size > 0) {
+                    $paddedBlocks = (int) (ceil($size / 512) * 512);
+                    $pos = ftell($handle);
+                    if ($pos === false || ($pos + $paddedBlocks) > $fileSize) {
+                        throw new RuntimeException('Corrupted or truncated tar archive entry.');
+                    }
+                    if (fseek($handle, $paddedBlocks, SEEK_CUR) !== 0) {
+                        throw new RuntimeException('Corrupted or truncated tar archive entry.');
+                    }
+                }
+            }
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    private function decompressGzipFile(string $sourceGz, string $destTar): void
+    {
+        $in = @fopen($sourceGz, 'rb');
+        if ($in === false) {
+            throw new RuntimeException("Unable to open gzip archive for decompression: {$sourceGz}");
+        }
+
+        $out = @fopen($destTar, 'wb');
+        if ($out === false) {
+            fclose($in);
+            throw new RuntimeException("Unable to open tar destination for decompression: {$destTar}");
+        }
+
+        $inflate = @inflate_init(ZLIB_ENCODING_GZIP);
+        if ($inflate === false) {
+            fclose($in);
+            fclose($out);
+            throw new RuntimeException('Unable to initialize gzip decompression context.');
+        }
+
+        try {
+            $streamEnded = false;
+
+            while (! feof($in)) {
+                $chunk = fread($in, self::STREAM_CHUNK_SIZE);
+                if ($chunk === false) {
+                    throw new RuntimeException('Failed reading gzip backup stream during decompression.');
+                }
+                if ($chunk === '') {
+                    continue;
+                }
+
+                if ($streamEnded) {
+                    throw new RuntimeException('Corrupted gzip archive: unexpected trailing data after stream end.');
+                }
+
+                $inflated = @inflate_add($inflate, $chunk, ZLIB_NO_FLUSH);
+                if ($inflated === false) {
+                    throw new RuntimeException('Corrupted gzip archive: decompression or CRC32 check failed.');
+                }
+                if ($inflated !== '') {
+                    $this->writeChecked($out, $inflated);
+                }
+
+                if (inflate_get_status($inflate) === ZLIB_STREAM_END) {
+                    $streamEnded = true;
+                }
+            }
+
+            if (! $streamEnded) {
+                throw new RuntimeException('Truncated or incomplete gzip backup stream.');
+            }
+        } catch (\Throwable $e) {
+            fclose($in);
+            fclose($out);
+            @unlink($destTar);
+            throw $e;
+        }
+
+        fclose($in);
+        fclose($out);
+    }
+
+    protected function writeChecked($handle, string $data): void
+    {
+        $total = strlen($data);
+        $offset = 0;
+
+        while ($offset < $total) {
+            $written = @fwrite($handle, substr($data, $offset));
+            if ($written === false || $written === 0) {
+                throw new RuntimeException('Failed writing backup data to disk.');
+            }
+            $offset += $written;
+        }
+    }
+
+    protected function performFileCopy(string $source, string $destination): bool
+    {
+        return @copy($source, $destination);
+    }
+
+    private function assertNoSymlinksInExistingPath(string $path): void
+    {
+        $cursor = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, rtrim($path, '/\\'));
+        while ($cursor !== '') {
+            if (is_link($cursor)) {
+                throw new RuntimeException("Refusing to restore through symlinked path component: {$cursor}");
+            }
+            $parent = dirname($cursor);
+            if ($parent === $cursor) {
+                break;
+            }
+            $cursor = $parent;
+        }
+    }
+
+    /**
+     * Create $dir one segment at a time and record every newly created directory
+     * so rollback can remove all created parent directories in reverse order.
+     *
+     * @param  array<int, string>  $createdDirs
+     */
+    private function createDirectoryTracked(string $dir, array &$createdDirs): void
+    {
+        $this->assertNoSymlinksInExistingPath($dir);
+
+        if (is_dir($dir)) {
+            return;
+        }
+
+        if (file_exists($dir)) {
+            throw new RuntimeException("Unable to create restore directory; path exists as a file: {$dir}");
+        }
+
+        $toCreate = [];
+        $cursor = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, rtrim($dir, '/\\'));
+        while ($cursor !== '' && ! file_exists($cursor)) {
+            array_unshift($toCreate, $cursor);
+            $parent = dirname($cursor);
+            if ($parent === $cursor) {
+                break;
+            }
+            $cursor = $parent;
+        }
+
+        if ($cursor !== '' && ! is_dir($cursor)) {
+            throw new RuntimeException("Unable to create restore directory; parent is not a directory: {$cursor}");
+        }
+
+        foreach ($toCreate as $segment) {
+            if (is_link($segment)) {
+                throw new RuntimeException("Refusing to restore into symlinked directory: {$segment}");
+            }
+            if (! @mkdir($segment, 0750, false) && ! is_dir($segment)) {
+                throw new RuntimeException("Unable to create restore directory: {$segment}");
+            }
+            $createdDirs[] = $segment;
+        }
+    }
+
     private function copyDirectory(string $source, string $destination): int
     {
-        $count = 0;
-        $iterator = new RecursiveIteratorIterator(
+        // Validate all source entries before mutating destination
+        $precheck = new RecursiveIteratorIterator(
             new RecursiveDirectoryIterator($source, RecursiveDirectoryIterator::SKIP_DOTS),
             RecursiveIteratorIterator::SELF_FIRST
         );
-
-        foreach ($iterator as $item) {
-            $target = $destination.DIRECTORY_SEPARATOR.$iterator->getSubPathname();
-            if ($item->isDir()) {
-                @mkdir($target, 0750, true);
-            } else {
-                @mkdir(dirname($target), 0750, true);
-                if (@copy($item->getPathname(), $target)) {
-                    $count++;
-                }
+        foreach ($precheck as $item) {
+            if ($item->isLink()) {
+                throw new RuntimeException("Refusing to restore symlinked entry: {$precheck->getSubPathname()}");
+            }
+            if (! $item->isDir() && ! is_readable($item->getPathname())) {
+                throw new RuntimeException("Restore source file is not readable: {$precheck->getSubPathname()}");
             }
         }
 
-        return $count;
+        $this->assertNoSymlinksInExistingPath($destination);
+        $canonicalDestination = $this->resolveCanonicalPath($destination);
+        if ($canonicalDestination === '') {
+            throw new RuntimeException('Invalid restore target directory.');
+        }
+
+        $rollbackDir = sys_get_temp_dir().DIRECTORY_SEPARATOR.'sssbk_rollback_'.Str::random(8);
+        $createdDirs = [];
+        $createdFiles = [];
+        $overwrittenBackups = [];
+        $count = 0;
+
+        try {
+            $this->createDirectoryTracked($destination, $createdDirs);
+            $canonicalDestination = $this->resolveCanonicalPath($destination);
+
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($source, RecursiveDirectoryIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::SELF_FIRST
+            );
+
+            foreach ($iterator as $item) {
+                $subPath = $iterator->getSubPathname();
+                $target = $destination.DIRECTORY_SEPARATOR.$subPath;
+
+                $this->assertNoSymlinksInExistingPath($target);
+                $canonicalTarget = $this->resolveCanonicalPath($target);
+                if (! $this->isPathStrictlyInsideDirectory($canonicalTarget, $canonicalDestination)) {
+                    throw new RuntimeException("Restore target resolves outside intended destination: {$subPath}");
+                }
+
+                if ($item->isDir()) {
+                    $this->createDirectoryTracked($target, $createdDirs);
+                } else {
+                    $this->createDirectoryTracked(dirname($target), $createdDirs);
+
+                    if (is_link($target)) {
+                        throw new RuntimeException("Refusing to overwrite symlinked destination file: {$target}");
+                    }
+
+                    $existed = is_file($target);
+                    if ($existed) {
+                        if (! is_dir($rollbackDir) && ! @mkdir($rollbackDir, 0750, true) && ! is_dir($rollbackDir)) {
+                            throw new RuntimeException("Unable to create restore rollback directory: {$rollbackDir}");
+                        }
+                        $backupCopy = $rollbackDir.DIRECTORY_SEPARATOR.count($overwrittenBackups).'.bak';
+                        $origPerms = @fileperms($target);
+                        $origMtime = @filemtime($target);
+                        if (! $this->performFileCopy($target, $backupCopy)) {
+                            throw new RuntimeException("Unable to snapshot pre-existing file before overwrite: {$target}");
+                        }
+                        $overwrittenBackups[] = [
+                            'target' => $target,
+                            'backup' => $backupCopy,
+                            'perms' => $origPerms,
+                            'mtime' => $origMtime,
+                        ];
+                    }
+
+                    if (! $this->performFileCopy($item->getPathname(), $target)) {
+                        throw new RuntimeException("Failed copying restored file to: {$target}");
+                    }
+
+                    if (! $existed) {
+                        $createdFiles[] = $target;
+                    }
+                    $count++;
+                }
+            }
+
+            return $count;
+        } catch (\Throwable $e) {
+            $rollbackErrors = [];
+
+            foreach (array_reverse($overwrittenBackups) as $entry) {
+                if (! $this->performFileCopy($entry['backup'], $entry['target'])) {
+                    $rollbackErrors[] = "Failed restoring overwritten file {$entry['target']}";
+                    continue;
+                }
+                if ($entry['perms'] !== false && ! @chmod($entry['target'], $entry['perms'] & 0777)) {
+                    $rollbackErrors[] = "Failed restoring permissions on {$entry['target']}";
+                }
+                if ($entry['mtime'] !== false && ! @touch($entry['target'], $entry['mtime'])) {
+                    $rollbackErrors[] = "Failed restoring modification time on {$entry['target']}";
+                }
+            }
+
+            foreach (array_reverse($createdFiles) as $file) {
+                if (file_exists($file) && ! @unlink($file)) {
+                    $rollbackErrors[] = "Failed removing newly created file {$file}";
+                }
+            }
+
+            foreach (array_reverse($createdDirs) as $dir) {
+                if (is_dir($dir) && ! @rmdir($dir)) {
+                    $rollbackErrors[] = "Failed removing newly created directory {$dir}";
+                }
+            }
+
+            if ($rollbackErrors !== []) {
+                Log::error('Backup restore rollback encountered errors.', [
+                    'original_error' => Str::limit($e->getMessage(), 200),
+                    'rollback_errors' => $rollbackErrors,
+                ]);
+                throw new RuntimeException(
+                    $e->getMessage().' | Rollback incomplete: '.implode('; ', $rollbackErrors),
+                    0,
+                    $e
+                );
+            }
+
+            throw $e;
+        } finally {
+            $this->deleteDirectory($rollbackDir);
+        }
     }
 
     private function deleteDirectory(string $dir): void

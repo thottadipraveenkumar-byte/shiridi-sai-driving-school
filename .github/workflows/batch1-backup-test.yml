@@ -38,3 +38,6 @@ jobs:
 
       - name: Run symlink regression test explicitly (fail if skipped)
         run: ./vendor/bin/phpunit --fail-on-skipped --filter=test_backup_rejects_symlinks_pointing_into_public_html_and_public_directory
+
+      - name: Run destination-symlink regression test explicitly (fail if skipped)
+        run: ./vendor/bin/phpunit --fail-on-skipped --filter=test_restore_rejects_symlinked_destination_directory_and_destination_file
